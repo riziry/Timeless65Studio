@@ -55,28 +55,12 @@ namespace T65
             return -1;
         }
 
-        /// <summary>Lighting keycodes (QMK QK_UNDERGLOW_*), as used by the stock Fn layer.</summary>
-        public static readonly Dictionary<int, string> Lighting = new Dictionary<int, string>
-        {
-            { 0x7820, "Backlight on / off" }, { 0x7821, "Next backlight effect" }, { 0x7822, "Previous backlight effect" },
-            { 0x7823, "Backlight colour +" }, { 0x7824, "Backlight colour −" }, { 0x7825, "Colour strength +" }, { 0x7826, "Colour strength −" },
-            { 0x7827, "Backlight brighter" }, { 0x7828, "Backlight dimmer" }, { 0x7829, "Backlight faster" }, { 0x782A, "Backlight slower" },
-        };
-
-        /// <summary>Keyboard-specific functions 0x7F00+i, in the order of the keyboard's VIA definition.</summary>
-        public static readonly string[] Special =
-        {
-            "2.4 GHz mode", "Bluetooth 1", "Bluetooth 2", "Bluetooth 3", "Win key lock", "Key scan delay", "Screen setting (OLED SET)",
-            "Screen on / off", "Mac mode", "Swap F1–F12", "LED trend", "All LEDs off", "Keyboard test", "Win + Tab", "Win + E"
-        };
-
         public static string Name(int kc)
         {
             if (kc == Transparent) return "Same as normal key";
-            if (kc == Boot) return "Firmware update mode";
             if ((kc & 0xFFE0) == 0x5220) return "Fn (layer " + (kc & 0x1F) + ")";
-            string ln; if (Lighting.TryGetValue(kc, out ln)) return ln;
-            if (kc >= 0x7F00 && kc < 0x7F00 + Special.Length) return Special[kc - 0x7F00];
+            // the keyboard's own functions (lighting 0x78xx, Fn + Esc 0x7C00, specials 0x7F00+) are named in FnCatalog
+            if (kc >= 0x7000) { var fx = FnCatalog.Find(kc); if (fx != null) return fx.Title; }
             if (kc >= 0x2000) return "Special key (0x" + kc.ToString("X4") + ")";
             string s = "";
             if ((kc & Ctrl) != 0) s += "Ctrl + ";

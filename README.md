@@ -26,7 +26,11 @@ A small, fast Windows app for the **Timeless65** keyboard. It does the job of th
 - To change the colour, press **Fn + ]** on the keyboard (see [why](docs/PROTOCOL.md#lighting-custom-values-channel-3)).
 
 **Fn keys**
-- See every Fn shortcut on a picture of the keyboard and change what any Fn + key does.
+- See every Fn shortcut on a drawing of the keyboard (with its knob and screen), colour-coded like the manual's sections: connection, system, screen, lighting, media.
+- Each shortcut is explained the way the manual explains it, for example "tap to connect to Bluetooth device 1, hold to pair".
+- See the **second set** that Fn + Tab switches Fn + 1 … = to (screen brightness, task view, backlight, tracks, volume). It is built into the keyboard, so it can be shown but not changed.
+- Change what any Fn + key does: media keys, Windows shortcuts, keys a 65 % keyboard lacks (Delete, Home, End, Page Up/Down, Print Screen, ` ~, F1–F20), lighting, the keyboard's own functions, or any shortcut you press.
+- A warning appears before you move the only key that can do something, such as Bluetooth pairing or factory reset.
 - Restore one key or all of them to the factory setting.
 
 Knob, lighting and Fn settings are saved inside the keyboard, so they keep working on any PC without this app (except "Switch windows").

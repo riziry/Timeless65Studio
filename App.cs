@@ -289,7 +289,7 @@ namespace T65
             lightPage = new LightPage(Toast) { Margin = new Thickness(28, 8, 28, 24), Visibility = Visibility.Collapsed };
             Grid.SetRow(lightPage, 1);
             root.Children.Add(lightPage);
-            fnPage = new FnPage(Toast) { Margin = new Thickness(28, 8, 28, 24), Visibility = Visibility.Collapsed };
+            fnPage = new FnPage(Toast, i => navSeg.Select(i, true)) { Margin = new Thickness(28, 8, 28, 24), Visibility = Visibility.Collapsed };
             Grid.SetRow(fnPage, 1);
             root.Children.Add(fnPage);
 

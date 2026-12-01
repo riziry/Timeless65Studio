@@ -81,9 +81,29 @@ The app writes brightness, effect and speed live, queueing only the newest value
 ### Fn layer (keymap layer 1)
 
 - The Fn key is `MO(1)` (`0x5221`).
-- This firmware uses the **new** QMK keycode numbers: lighting keys are `0x7820–0x782A` and firmware-update mode is `0x7C00`.
-- Keyboard-specific functions are `0x7F00 + index`, in the order of the VIA JSON `customKeycodes`: 2.4G, BT1–3, Win lock, scan delay, OLED set, OLED power, Mac, F-key swap, LED trend, all LEDs off, test, Win+Tab, Win+E.
-- The page reads both layers with bulk `0x12` reads. On first open it saves the factory Fn layer to `fn-layer-factory.txt`, which "Restore" uses. Each change is a single `0x13` write followed by a read-back. "Restore all" only touches keys on the map, never the knob's slots.
+- This firmware uses the **new** QMK keycode numbers, for example lighting keys `0x7820–0x782A`.
+- Keyboard-specific functions are `0x7F00 + index`, in the order of the VIA JSON `customKeycodes`. The app names them after what the manual says the factory keys do:
+
+| Code | VIA JSON name | Factory key | What it does (manual) |
+|---|---|---|---|
+| `7F00` | 2.4G | Fn + R | 2.4 GHz. Tap to reconnect, hold to pair the receiver |
+| `7F01–7F03` | BT1–BT3 | Fn + Q / W / E | Bluetooth device 1–3. Tap to connect, hold to pair |
+| `7F04` | Win lock | Fn + Win | Turns the Windows key off and on |
+| `7F05` | scan delay | Fn + H | Not in the manual |
+| `7F06` | OLED set | Fn + Enter | Switches what the screen shows |
+| `7F07` | OLED power | Fn + B | Turns the screen animation off and on |
+| `7F08` | Mac | Fn + A | Windows / macOS mode (swaps Win and Alt) |
+| `7F09` | F-key swap | Fn + Tab | Switches Fn + 1 … = to the "2nd layer combination" (see below) |
+| `7F0A` | LED trend | Fn + [ | Lighting direction |
+| `7F0B` | all LEDs off | Fn + Space | Backlight and screen off and on |
+| `7F0C` | test | Fn + Backspace | Not in the manual |
+| `7F0D`, `7F0E` | Win+Tab, Win+E | (none) | The keyboard's own Win + Tab and Win + E |
+
+- **`0x7C00` on Fn + Esc.** In QMK this number is the bootloader key, but the manual says Fn + Esc types ` ~ on a short press and restores the factory settings when held for 3 seconds. The app describes it that way.
+- **The second set ("2nd Layer Combination").** After Fn + Tab, the manual lists Fn + 1 … = as screen brightness − / +, Win + Tab (Mission Control on macOS), Win + E (Launchpad), backlight − / +, previous / play-pause / next, mute, volume − / +. These are not stored in the keymap: layers 2 and 3 are plain copies of layer 0. The firmware does this itself, so the app shows the set but can't change it.
+- Layer 1 also holds keys that aren't on the ANSI board (for other layouts), for example (3,12) = next effect and (5,12) = `MO(1)`. The page only shows and edits the 63 ANSI keys.
+- The page reads both layers with bulk `0x12` reads, again each time the page is opened. On first open it saves the factory Fn layer to `fn-layer-factory.txt`, which "Restore" uses. Each change is a single `0x13` write followed by a read-back. "Restore all" only touches keys on the map, never the knob's slots. A key that is transparent (`0x0001`) and a key that holds its own normal keycode count as the same.
+- F21–F24 are not offered as Fn functions, because the app's keyboard hook listens for them (knob press helpers and "Switch windows").
 
 ## Command-line test hooks
 
@@ -103,3 +123,4 @@ These run without opening the window. Output goes to the file you name.
 | `--light-watch out.txt seconds` | No | Logs every change of the lighting values, for example while you press the keyboard's own lighting keys. |
 | `--light-set out.txt b0 b1` | Yes (not saved) | Writes raw colour bytes. For research only. |
 | `--shot out.png [--load f] [--slot n] [--knob\|--light\|--fn] [--bottom]` | No | Opens the UI, saves a screenshot, then closes. `--load` replaces the screen's picture in your saved settings. |
+| `--shot out.png --fn [--second] [--select row,col] [--tab n] [--clock]` | No | Fn keys page: show the second set, pick a key (matrix row and column, e.g. `2,1` for Q), open an editor tab (0–5), draw a clock instead of your picture on the keyboard's screen. |

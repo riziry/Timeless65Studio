@@ -21,6 +21,12 @@ namespace T65
         public static readonly FontFamily Display = new FontFamily("Segoe UI Variable Display, Segoe UI");
         public static readonly FontFamily Icons = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
+        /// <summary>Blend of two colours: t = 0 gives a, t = 1 gives b.</summary>
+        public static Color Mix(Color a, Color b, double t)
+        {
+            return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+        }
+
         public static SolidColorBrush B(Color c) { return new SolidColorBrush(c); }
         public static SolidColorBrush B(Color c, double a) { return new SolidColorBrush(Color.FromArgb((byte)(a * 255), c.R, c.G, c.B)); }
 
