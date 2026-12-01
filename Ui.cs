@@ -181,6 +181,72 @@ namespace T65
         }
     }
 
+    /// <summary>
+    /// A short note at the bottom of the screen, like the volume flyout of Windows: it shows over any app for a moment and
+    /// never takes the keyboard focus or the mouse. Used when Fn + N switches the knob preset.
+    /// </summary>
+    public sealed class ScreenNote : Window
+    {
+        static ScreenNote one;
+        readonly TextBlock icon, title, sub;
+        readonly Grid root;
+        readonly System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
+
+        ScreenNote()
+        {
+            Title = "Timeless65 Studio";
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
+            ShowInTaskbar = false; ShowActivated = false; Topmost = true; ResizeMode = ResizeMode.NoResize;
+            SizeToContent = SizeToContent.WidthAndHeight; FontFamily = K.Font; UseLayoutRounding = true; Focusable = false; IsHitTestVisible = false;
+            icon = K.Icon("", 18, K.Accent);
+            var badge = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Background = K.B(K.AccentSoft), Child = icon, VerticalAlignment = VerticalAlignment.Center };
+            title = K.T("", 15, K.Text, FontWeights.SemiBold); title.TextWrapping = TextWrapping.NoWrap;
+            sub = K.T("", 12.5, K.Sub); sub.TextWrapping = TextWrapping.NoWrap; sub.Margin = new Thickness(0, 2, 0, 0);
+            var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 6, 0) };
+            tx.Children.Add(title); tx.Children.Add(sub);
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(badge); row.Children.Add(tx);
+            var card = new Border { Background = K.B(K.CardBg), BorderBrush = K.B(K.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
+                Padding = new Thickness(14, 12, 20, 12), MinWidth = 280, Child = row };
+            var shadow = new Border { CornerRadius = new CornerRadius(16), Background = K.B(K.CardBg), Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Opacity = 0.55 } };
+            root = new Grid { Margin = new Thickness(24) };   // room for the shadow
+            root.Children.Add(shadow); root.Children.Add(card);
+            Content = root;
+            SourceInitialized += (s, e) =>
+            {
+                var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
+            };
+            timer.Tick += (s, e) =>
+            {
+                timer.Stop();
+                var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(260));
+                a.Completed += (x, y) => { if (!timer.IsEnabled) Hide(); };
+                root.BeginAnimation(OpacityProperty, a);
+            };
+        }
+
+        /// <summary>Shows the note (or updates the one already showing) for about two seconds.</summary>
+        public static void Pop(string glyph, string title, string sub)
+        {
+            if (one == null) one = new ScreenNote();
+            one.icon.Text = glyph; one.title.Text = title; one.sub.Text = sub ?? "";
+            one.sub.Visibility = string.IsNullOrEmpty(sub) ? Visibility.Collapsed : Visibility.Visible;
+            one.root.BeginAnimation(OpacityProperty, null);
+            if (!one.IsVisible) { one.root.Opacity = 0; one.Left = -10000; one.Top = -10000; one.Show(); }
+            one.UpdateLayout();
+            var wa = SystemParameters.WorkArea;   // bottom centre of the main screen, above the taskbar
+            one.Left = wa.Left + (wa.Width - one.ActualWidth) / 2;
+            one.Top = wa.Bottom - one.ActualHeight - 40;
+            K.Fade(one.root, 1, 140);
+            one.timer.Stop(); one.timer.Start();
+        }
+
+        const int GWL_EXSTYLE = -20, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+    }
+
     /// <summary>Rounded button with hover/press animation and optional icon.</summary>
     public class Btn : Border
     {

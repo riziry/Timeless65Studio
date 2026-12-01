@@ -17,6 +17,7 @@ A small, fast Windows app for the **Timeless65** keyboard. It does the job of th
 
 **Knob**
 - **Presets:** one click sets the whole knob (turning and pressing, normally and while holding Fn). Two to start with: "Volume & music" (volume and mute; with Fn, tracks and play / pause) and "Scroll & tabs" (scrolling and mute; with Fn, browser tabs and play / pause). Save your own setup as a preset, rename, update or delete presets, and switch them from the tray icon too.
+- **Fn + N** goes to the next preset (turn it on on the Knob page). A short note at the bottom of the screen shows which preset is on. This needs the app running (window or tray).
 - Choose what turning does: volume, tracks, scrolling, zoom, browser tabs, virtual desktops, arrows, undo/redo and more, or any custom key.
 - Choose what pressing does: mute, play/pause, lock PC, screenshot, calculator and more.
 - **Task view** on the press: the first press opens Task view, turning with "Arrows ← →" moves between windows, and the next press opens the one you picked. The app does this, so it needs to be running (window or tray).

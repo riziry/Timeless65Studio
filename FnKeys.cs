@@ -47,10 +47,10 @@ namespace T65
         };
         /// <summary>Keys a 65 % keyboard has no room for.</summary>
         public static readonly int[] KeyOpts = { 0x35, 0x4C, 0x49, 0x4A, 0x4D, 0x4B, 0x4E, 0x46, 0x48, 0x47, 0x65, 0x39 };
-        /// <summary>F1–F20. F21–F24 are left out because this app listens for them (knob helpers, see Switcher).</summary>
-        public static readonly int[] FKeyOpts = Enumerable.Range(0, 12).Select(i => 0x3A + i).Concat(Enumerable.Range(0, 8).Select(i => 0x68 + i)).ToArray();
+        /// <summary>F1–F19. F20–F24 are left out because this app listens for them (next knob preset and knob helpers, see Switcher).</summary>
+        public static readonly int[] FKeyOpts = Enumerable.Range(0, 12).Select(i => 0x3A + i).Concat(Enumerable.Range(0, 7).Select(i => 0x68 + i)).ToArray();
         public static readonly int[] LightOpts = { 0x7821, 0x7822, 0x7827, 0x7828, 0x7829, 0x782A, 0x7823, 0x7824, 0x7825, 0x7826, 0x7F0A, 0x7820, 0x7F0B };
-        public static readonly int[] KeyboardOpts = { 0x7F01, 0x7F02, 0x7F03, 0x7F00, 0x7F04, 0x7F08, 0x7F09, 0x7F06, 0x7F07, 0x7F0D, 0x7F0E, Keys.Boot, 0x7F05, 0x7F0C };
+        public static readonly int[] KeyboardOpts = { 0x7F01, 0x7F02, 0x7F03, 0x7F00, 0x7F04, 0x7F08, 0x7F09, 0x7F06, 0x7F07, Switcher.KeyNextPreset, 0x7F0D, 0x7F0E, Keys.Boot, 0x7F05, 0x7F0C };
 
         /// <summary>
         /// Fn + 1 … = after Fn + Tab (the manual's "2nd Layer Combination"). The firmware does this itself:
@@ -101,6 +101,10 @@ namespace T65
                 "Switches Fn + 1 … = between F1–F12 and the second set: screen brightness, task view, Explorer, backlight, tracks and volume.");
             Add(0x7F05, FnCat.System, "", "Key scan delay", "Scan delay", "A setting for how the keyboard reads its keys. The manual doesn't describe it.");
             Add(0x7F0C, FnCat.System, "", "Keyboard test", "Test", "A factory test function. The manual doesn't describe it.");
+
+            // done by this app (Switcher catches the key)
+            Add(Switcher.KeyNextPreset, FnCat.System, "", "Next knob preset", "Next preset",
+                "Switches the knob to its next preset (see the Knob page). Done by this app, so it works while the app is running (window or tray).");
 
             // screen (manual: "Display screen function")
             Add(0x7F06, FnCat.Screen, "", "Switch screen content", "Switch screen", "Switches what the screen on the keyboard shows.");
@@ -907,6 +911,7 @@ namespace T65
             AddTip("", FnCat.System, KeysWith(0x7F08), "Windows / macOS mode. In macOS mode Win and Alt swap places.");
             AddTip("", FnCat.System, KeysWith(Keys.Boot), "Tap to type ` ~. Hold 3 seconds to reset the keyboard to factory settings.");
             AddTip("", FnCat.Lighting, KeysWith(0x7823), "Changes the backlight colour. Only the keyboard can do this.");
+            AddTip("", FnCat.System, KeysWith(Switcher.KeyNextPreset), "Switches the knob to its next preset (while this app is running).");
             if (tips.Children.Count == 0) tips.Children.Add(K.T("None of the keyboard's own functions are on a key right now.", 12.5, K.Dim));
         }
 

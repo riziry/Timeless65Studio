@@ -71,6 +71,12 @@ The firmware stores Ctrl/Shift/Alt/Win on the knob press but ignores them, so a 
 
 Before this, the "Task view" press was the keyboard's own key `0x7F0D`, which simply opens and closes Task view. Presets saved with it are converted when they are loaded. The knob page shows a hint when the keyboard still has the old key.
 
+### Next knob preset (F20 on Fn + N)
+
+Knob presets live in the app (`knob-presets.txt`), so switching them from the keyboard goes through the app. The switch "Fn + N switches to the next preset" on the Knob page writes F20 (`0x006F`) to Fn + N, which is layer 1, key (4,7). It saves the old value as `presetKeyOld` in the settings and puts it back when the switch is turned off. Any Fn key can also be given "Next knob preset" on the Fn keys page.
+
+The hook swallows F20 and reacts once per press, not on key repeat. The knob page then writes the next preset: the one after the preset on the knob, or after the last one applied, wrapping around. A note at the bottom of the screen shows its name. That window never takes the focus or the mouse (`WS_EX_NOACTIVATE`, `WS_EX_TRANSPARENT`). A second press while the first one is still being written is queued.
+
 ### Lighting (custom values, channel 3)
 
 | Command | Format |
@@ -115,7 +121,7 @@ The app writes brightness, effect and speed live, queueing only the newest value
 - **The second set ("2nd Layer Combination").** After Fn + Tab, the manual lists Fn + 1 … = as screen brightness − / +, Win + Tab (Mission Control on macOS), Win + E (Launchpad), backlight − / +, previous / play-pause / next, mute, volume − / +. These are not stored in the keymap: layers 2 and 3 are plain copies of layer 0. The firmware does this itself, so the app shows the set but can't change it.
 - Layer 1 also holds keys that aren't on the ANSI board (for other layouts), for example (3,12) = next effect and (5,12) = `MO(1)`. The page only shows and edits the 63 ANSI keys.
 - The page reads both layers with bulk `0x12` reads, again each time the page is opened. On first open it saves the factory Fn layer to `fn-layer-factory.txt`, which "Restore" uses. Each change is a single `0x13` write followed by a read-back. "Restore all" only touches keys on the map, never the knob's slots. A key that is transparent (`0x0001`) and a key that holds its own normal keycode count as the same.
-- F21–F24 are not offered as Fn functions, because the app's keyboard hook listens for them (knob press helpers and "Switch windows").
+- F20–F24 are not offered as plain Fn functions, because the app's keyboard hook listens for them: F20 is "Next knob preset" (offered under that name), F21/F22 are the knob press helpers, and F23/F24 are "Switch windows".
 
 ## Command-line test hooks
 

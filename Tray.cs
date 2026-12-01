@@ -9,11 +9,19 @@ namespace T65
     /// Window switching with the knob. The knob sends F23 (left) / F24 (right); a low-level keyboard
     /// hook swallows those and drives the real Alt+Tab switcher: Alt is held while the knob turns and
     /// released shortly after it stops, which picks the highlighted window.
+    /// The same hook handles the knob-press shortcuts (F21 / F22) and the next-preset key (F20).
     /// </summary>
     public static class Switcher
     {
         public const int KeyLeft = 0x72, KeyRight = 0x73;   // QMK KC_F23 / KC_F24
         const int VK_F21 = 0x84, VK_F22 = 0x85, WM_APP_ASSIST = 0x8002;
+
+        // ── next knob preset: an Fn key (Fn + N when it's switched on on the Knob page) sends F20 ──
+        public const int KeyNextPreset = 0x6F;   // QMK KC_F20
+        const int VK_F20 = 0x83, WM_APP_PRESET = 0x8003;
+        /// <summary>Called (on the hook's thread) when the next-preset key is pressed; set by the main window.</summary>
+        public static Action NextPreset;
+        static bool f20Down;
         const int VK_F23 = 0x86, VK_F24 = 0x87, VK_TAB = 0x09, VK_SHIFT = 0x10, VK_LMENU = 0xA4;
 
         // ── knob-press shortcuts performed by the app (the knob sends F21 on the normal layer, F22 with Fn) ──
@@ -126,6 +134,7 @@ namespace T65
                 else if (m.message == WM_APP_ASSIST) RunAssist(m.wParam.ToInt32());
                 else if (m.message == WM_TIMER && m.wParam == timer) Release();
                 else if (m.message == WM_TIMER && tvTimer != IntPtr.Zero && m.wParam == tvTimer) TaskViewTick();
+                else if (m.message == WM_APP_PRESET) { var next = NextPreset; if (next != null) next(); }
             }
             Release();
             UnhookWindowsHookEx(hook);
@@ -142,6 +151,14 @@ namespace T65
                     if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
                         PostThreadMessage(threadId, WM_APP_STEP, (IntPtr)(vk == VK_F24 ? 1 : 0), IntPtr.Zero);
                     return (IntPtr)1;   // the knob keys never reach other apps
+                }
+                if (vk == VK_F20 && (flags & LLKHF_INJECTED) == 0)
+                {
+                    int msg = w.ToInt32();
+                    bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+                    if (down && !f20Down) PostThreadMessage(threadId, WM_APP_PRESET, IntPtr.Zero, IntPtr.Zero);   // once per press, not on key repeat
+                    f20Down = down;
+                    return (IntPtr)1;
                 }
                 if ((vk == VK_F21 || vk == VK_F22) && (flags & LLKHF_INJECTED) == 0)
                 {

@@ -193,7 +193,9 @@ namespace T65
             // knob presets in the tray menu
             Tray.PresetNames = () => KnobPresets.All.Select(p => p.Name).ToList();
             Tray.PresetActive = () => knobPage.ActivePresetIndex();
-            Tray.PresetApply = i => { var all = KnobPresets.All; if (i >= 0 && i < all.Count) knobPage.ApplyPreset(all[i], true); };
+            Tray.PresetApply = i => { var all = KnobPresets.All; if (i >= 0 && i < all.Count) knobPage.ApplyPreset(all[i], KnobPage.From.Tray); };
+            // the next-preset key (Fn + N) is caught on the keyboard hook's thread; the knob is changed on this one
+            Switcher.NextPreset = () => Dispatcher.BeginInvoke(new Action(knobPage.NextPreset));
 
             play.Tick += (s, e) => Advance();
             rerender.Interval = TimeSpan.FromMilliseconds(140);

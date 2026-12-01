@@ -239,7 +239,7 @@ namespace T65
 
         readonly Action<string> toast;
         readonly Action trayChanged;
-        Switch traySw, autoSw;
+        Switch traySw, autoSw, keySw;
         Border switchNote;
         int layer;                          // 0 = normal, 1 = while holding Fn
         readonly int[] click = new int[2], ccw = new int[2], cw = new int[2];
@@ -412,6 +412,12 @@ namespace T65
                 CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 6, 6, 6), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
             sp.Children.Add(presetNote);
 
+            keySw = new Switch(false);
+            keySw.Changed += SetPresetKey;
+            var kr = SwitchRow("Fn + N switches to the next preset", "Press Fn + N on the keyboard to go through the presets. A note on the screen shows which one is on. Works while this app is running.", keySw);
+            kr.Margin = new Thickness(2, 4, 0, 10);
+            sp.Children.Add(kr);
+
             var tip = K.T("With “Keep running in the tray” on (below), you can also switch presets from the tray icon.", 12, K.Dim); tip.Margin = new Thickness(2, 0, 0, 0);
             sp.Children.Add(tip);
             return K.Card("Presets", "One click sets the whole knob: turning and pressing, normally and while holding Fn.", sp);
@@ -542,7 +548,7 @@ namespace T65
             tx.Children.Add(K.T("Turn = volume, press = mute. With Fn: previous / next track, play / pause.", 12, K.Dim));
             g.Children.Add(tx);
             var rb = new Btn("Reset", "", BtnKind.Normal) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            rb.Click += () => ApplyPreset(KnobPresets.Factory(), false);
+            rb.Click += () => ApplyPreset(KnobPresets.Factory(), From.Page);
             Grid.SetColumn(rb, 1); g.Children.Add(rb);
             return K.Card(null, null, g);
         }
@@ -588,15 +594,17 @@ namespace T65
             Grid.SetColumn(name, 1); g.Children.Add(name);
 
             var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, Opacity = 0 };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };   // shown on hover, in place of the badge
             actions.Children.Add(IconBtn("", "Rename", () => { renaming = p.Id; FillPresets(); }));
             actions.Children.Add(IconBtn("", "Save the knob's current settings into this preset", () => UpdatePreset(p)));
             actions.Children.Add(IconBtn("", "Delete this preset", () => DeletePreset(p)));
             right.Children.Add(actions);
+            Border badge = null;
             if (active)
             {
                 var bt = K.T("On the knob", 11, K.Accent, FontWeights.SemiBold);
-                right.Children.Add(new Border { Background = K.B(K.AccentSoft), CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 3), Margin = new Thickness(4, 0, 0, 0), Child = bt, VerticalAlignment = VerticalAlignment.Center });
+                badge = new Border { Background = K.B(K.AccentSoft), CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 3), Margin = new Thickness(4, 0, 0, 0), Child = bt, VerticalAlignment = VerticalAlignment.Center };
+                right.Children.Add(badge);
             }
             Grid.SetColumn(right, 2); g.Children.Add(right);
 
@@ -616,9 +624,17 @@ namespace T65
             var card = new Border { Background = bg, BorderBrush = K.B(active ? K.Accent : K.Line), BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(12, 11, 8, 12), Margin = new Thickness(0, 0, 10, 10), Child = g, Cursor = Cursors.Hand,
                 ToolTip = active ? "This preset is on the knob now" : "Click to put this preset on the knob" };
-            card.MouseEnter += (s, e) => { K.Fade(actions, 1, 120); K.Tint(bg, K.Mix(rest, Colors.White, 0.05), 100); };
-            card.MouseLeave += (s, e) => { K.Fade(actions, 0, 160); K.Tint(bg, rest, 150); };
-            card.MouseLeftButtonUp += (s, e) => { if (renaming != p.Id) ApplyPreset(p, false); };
+            card.MouseEnter += (s, e) =>
+            {
+                actions.Visibility = Visibility.Visible; if (badge != null) badge.Visibility = Visibility.Collapsed;
+                K.Tint(bg, K.Mix(rest, Colors.White, 0.05), 100);
+            };
+            card.MouseLeave += (s, e) =>
+            {
+                actions.Visibility = Visibility.Collapsed; if (badge != null) badge.Visibility = Visibility.Visible;
+                K.Tint(bg, rest, 150);
+            };
+            card.MouseLeftButtonUp += (s, e) => { if (renaming != p.Id) ApplyPreset(p, From.Page); };
             return card;
         }
 
@@ -765,16 +781,32 @@ namespace T65
             FillPresets();
         }
 
-        /// <summary>Puts a preset on the knob (both layers), reads it back and updates the page. Also used by the tray menu.</summary>
-        public void ApplyPreset(KnobPreset p, bool fromTray)
+        /// <summary>Where a preset change came from: this page, the tray menu, or the next-preset key (Fn + N).</summary>
+        public enum From { Page, Tray, Keyboard }
+
+        bool nextQueued;   // the next-preset key was pressed again while the knob was still busy
+
+        /// <summary>Puts the next preset on the knob (the next-preset key, Fn + N). A note on the screen shows which one.</summary>
+        public void NextPreset()
         {
-            if (busy) { Say(fromTray, "The knob is busy, try again in a moment"); return; }
+            var all = KnobPresets.All;
+            if (all.Count == 0) { ScreenNote.Pop("", "No knob presets yet", "Save one on the Knob page of Timeless65 Studio"); return; }
+            if (busy) { nextQueued = true; return; }
+            int cur = ActivePresetIndex();
+            if (cur < 0) cur = all.FindIndex(p => p.Id == KnobPresets.LastApplied);
+            ApplyPreset(all[(cur + 1) % all.Count], From.Keyboard);
+        }
+
+        /// <summary>Puts a preset on the knob (both layers), reads it back and updates the page. Also used by the tray menu and Fn + N.</summary>
+        public void ApplyPreset(KnobPreset p, From from)
+        {
+            if (busy) { if (from == From.Keyboard) nextQueued = true; else Say(from, p, "The knob is busy, try again in a moment"); return; }
             renaming = 0;
             if (loaded && Matches(p))
             {
                 if (p.Id > 0) KnobPresets.LastApplied = p.Id;
                 Refresh();
-                Say(fromTray, p.Id == 0 ? "The knob is already as it came" : "“" + p.Name + "” is already on the knob");
+                Say(from, p, p.Id == 0 ? "The knob is already as it came" : "“" + p.Name + "” is already on the knob");
                 return;
             }
             // shortcuts with Ctrl/Shift/Alt/Win on the press are performed by the app (see NeedsApp)
@@ -820,49 +852,74 @@ namespace T65
                         // the knob's state is unknown now: read it again (shows the error if the keyboard is gone)
                         Invalidate();
                         if (IsVisible) Shown();
-                        Say(fromTray, "Couldn't change the knob: " + err);
+                        Fail(from, err);
                         return;
                     }
                     Refresh();
-                    if (err != null) { Say(fromTray, "Couldn't change the knob: " + err); return; }
+                    if (err != null) { Fail(from, err); return; }
                     bool switching = (ccw[0] == Switcher.KeyLeft && cw[0] == Switcher.KeyRight) || (ccw[1] == Switcher.KeyLeft && cw[1] == Switcher.KeyRight);
                     bool assisted = click[0] == Switcher.AssistKey(0) || click[1] == Switcher.AssistKey(1);
                     if (!((switching || assisted) && EnsureBackground(switching ? "the knob can switch windows" : "the knob press shortcut works")))
-                        Say(fromTray, p.Id == 0 ? "The knob is back to how it came" : "“" + p.Name + "” is on the knob now");
+                        Say(from, p, p.Id == 0 ? "The knob is back to how it came" : "“" + p.Name + "” is on the knob now");
                     Wiggle();
+                    if (nextQueued) { nextQueued = false; NextPreset(); }
                 }));
             });
         }
 
-        /// <summary>A message in the window, or as a tray notification when the window is hidden.</summary>
-        void Say(bool fromTray, string msg)
+        /// <summary>
+        /// Tells what happened: a toast in the window; a tray notification when the change came from the tray while the
+        /// window is hidden; a note on the screen (over any app) when it came from the next-preset key.
+        /// </summary>
+        void Say(From from, KnobPreset p, string msg)
         {
+            if (from == From.Keyboard)
+            {
+                var all = KnobPresets.All;
+                int i = all.IndexOf(p);
+                ScreenNote.Pop("", p.Name, (i >= 0 ? "Knob preset " + (i + 1) + " of " + all.Count + "  ·  " : "") + Summary(p));
+                return;
+            }
             var w = Window.GetWindow(this);
-            if (fromTray && (w == null || !w.IsVisible || w.WindowState == WindowState.Minimized)) Tray.Balloon(msg);
+            if (from == From.Tray && (w == null || !w.IsVisible || w.WindowState == WindowState.Minimized)) Tray.Balloon(msg);
             else toast(msg);
         }
+
+        void Fail(From from, string err)
+        {
+            nextQueued = false;
+            if (from == From.Keyboard) ScreenNote.Pop("", "Couldn't change the knob", err);
+            else Say(from, null, "Couldn't change the knob: " + err);
+        }
+
+        /// <summary>What a preset does normally, in a few words: "Turn: Scroll, press: Task view".</summary>
+        static string Summary(KnobPreset p) { return "Turn: " + TurnName(p.Ccw[0], p.Cw[0]) + ", press: " + PressName(p.Press[0]); }
 
         // ───────────── state ─────────────
 
         /// <summary>Called when the page becomes visible.</summary>
         public void Shown()
         {
-            if (loaded || busy) return;
+            if (busy) return;
+            if (loaded) { ReadPresetKey(); return; }   // Fn + N may have been changed on the Fn keys page meanwhile
             busy = true;
             overlay.Visibility = Visibility.Visible;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                string err = null;
+                string err = null; int key = -1;
                 try
                 {
                     using (var v = Via.Open())
+                    {
                         for (int l = 0; l < 2; l++)
                         {
                             click[l] = v.GetKeyBuf(l, Via.KnobRow, Via.KnobCol);
                             ccw[l] = v.GetTurn(l, false);
                             cw[l] = v.GetTurn(l, true);
                         }
-                    Store.Log(string.Format("knob read: L0 {0:X4}/{1:X4}/{2:X4}  L1 {3:X4}/{4:X4}/{5:X4}", click[0], ccw[0], cw[0], click[1], ccw[1], cw[1]));
+                        key = v.GetKeyBuf(1, PresetKeyRow, PresetKeyCol);
+                    }
+                    Store.Log(string.Format("knob read: L0 {0:X4}/{1:X4}/{2:X4}  L1 {3:X4}/{4:X4}/{5:X4}  Fn+N {6:X4}", click[0], ccw[0], cw[0], click[1], ccw[1], cw[1], key));
                 }
                 catch (Exception ex) { err = ex.Message; Store.Log("knob read: " + ex); }
                 Dispatcher.BeginInvoke(new Action(() =>
@@ -870,11 +927,76 @@ namespace T65
                     busy = false;
                     if (err != null) { ((TextBlock)overlay.Child).Text = "Couldn't read the knob: " + err + "\nConnect the keyboard with the USB cable, then open this page again."; return; }
                     loaded = true;
+                    fnN = key; keySw.IsOn = key == Switcher.KeyNextPreset;
                     K.Fade(overlay, 0, 250); overlay.IsHitTestVisible = false;
                     Refresh();
+                    if (nextQueued) { nextQueued = false; NextPreset(); }
                     // test hook for screenshots: --shot … --knob --bottom
                     var args = Environment.GetCommandLineArgs();
                     if (args.Contains("--shot") && args.Contains("--bottom")) Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToEnd()), System.Windows.Threading.DispatcherPriority.Loaded);
+                }));
+            });
+        }
+
+        // ───────────── next-preset key (Fn + N) ─────────────
+
+        const int PresetKeyRow = 4, PresetKeyCol = 7;   // N in the keyboard matrix; Fn + N lives on keymap layer 1
+        int fnN = -1;                                   // what Fn + N does now (-1: not read yet)
+
+        /// <summary>Reads what Fn + N does now, for the "Fn + N switches presets" switch.</summary>
+        void ReadPresetKey()
+        {
+            busy = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                int key = -1;
+                try { using (var v = Via.Open()) key = v.GetKeyBuf(1, PresetKeyRow, PresetKeyCol); }
+                catch (Exception ex) { Store.Log("fn+n read: " + ex.Message); }
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    busy = false;
+                    if (key >= 0) { fnN = key; keySw.IsOn = key == Switcher.KeyNextPreset; }
+                    if (nextQueued) { nextQueued = false; NextPreset(); }
+                }));
+            });
+        }
+
+        /// <summary>
+        /// Switch on: Fn + N sends the next-preset key (F20), which this app catches. Switch off: Fn + N gets back
+        /// what it did before (kept in the settings), or just types N.
+        /// </summary>
+        void SetPresetKey(bool on)
+        {
+            if (busy || !loaded || fnN < 0) { keySw.IsOn = fnN == Switcher.KeyNextPreset; return; }
+            int target = Keys.Transparent;
+            if (on)
+            {
+                target = Switcher.KeyNextPreset;
+                if (fnN != target) { Store.Settings.Set("presetKeyOld", fnN.ToString("X4")); Store.Settings.Save(); }
+            }
+            else
+            {
+                try { int old = Convert.ToInt32(Store.Settings.S("presetKeyOld", ""), 16); if (old != Switcher.KeyNextPreset) target = old; } catch { }
+            }
+            busy = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null; int got = -1;
+                try
+                {
+                    using (var v = Via.Open()) { v.SetKeyBuf(1, PresetKeyRow, PresetKeyCol, target); got = v.GetKeyBuf(1, PresetKeyRow, PresetKeyCol); }
+                    if (got != target) err = "the keyboard didn't keep it";
+                    Store.Log(string.Format("fn+n set {0:X4} -> {1:X4}{2}", fnN, got, err == null ? "" : " FAILED"));
+                }
+                catch (Exception ex) { err = ex.Message; Store.Log("fn+n set: " + ex); }
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    busy = false;
+                    if (got >= 0) fnN = got;
+                    keySw.IsOn = fnN == Switcher.KeyNextPreset;
+                    if (err != null) { toast("Couldn't save: " + err); return; }
+                    if (on) { if (!EnsureBackground("Fn + N can switch knob presets")) toast("Fn + N now switches to the next knob preset"); }
+                    else toast(target == Keys.Transparent ? "Fn + N types N again" : "Fn + N is back to “" + FnCatalog.Describe(target).Title + "”");
                 }));
             });
         }
