@@ -245,6 +245,16 @@ namespace T65
             return l;
         }
 
+        /// <summary>The 63 keys as this page draws them: { x, y, width } in key units (16 × 5), for other pages' drawings.</summary>
+        public static List<double[]> KeyBoxes() { return Layout.Select(d => new[] { d.X, d.Y, d.W }).ToList(); }
+
+        /// <summary>Legends of the keys whose code on the given layer is kc, e.g. "↑" or "Q / W" (null if none).</summary>
+        public static string LabelsFor(int[] layer, int kc)
+        {
+            var ks = Layout.Where(d => !d.Locked && layer[d.I] == kc).Select(d => d.Label).ToList();
+            return ks.Count == 0 ? null : string.Join(" / ", ks);
+        }
+
         readonly Action<string> toast;
         readonly Action<int> goPage;
         int[] normal = new int[128], fn = new int[128], factory;

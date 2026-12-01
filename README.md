@@ -25,7 +25,10 @@ A small, fast Windows app for the **Timeless65** keyboard. It does the job of th
 - **Switch windows:** turn the knob to move through open windows like Alt + Tab. This one needs the app running in the background (it can sit in the tray and start with Windows).
 
 **Lighting**
-- 18 backlight effects, brightness and speed.
+- 18 backlight effects, grouped into steady, reacting to typing and moving. Point at one to see an animated preview on a drawing of the keyboard, and click to use it.
+- Backlight on/off switch, brightness and speed.
+- Lists the keyboard's own lighting keys (Fn + ] for colour, Fn + \ for effect …), read from your Fn layer.
+- Follows changes made on the keyboard itself, such as Fn + ↑, while the page is open.
 - To change the colour, press **Fn + ]** on the keyboard (see [why](docs/PROTOCOL.md#lighting-custom-values-channel-3)).
 
 **Fn keys**

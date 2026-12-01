@@ -94,7 +94,21 @@ The hook swallows F20 and reacts once per press, not on key repeat. The knob pag
 
 **Colour quirk.** The VIA JSON declares a standard VIA colour (0–255 QMK hue), but this firmware uses 0–44. The built-in Fn + ] (Hue+, `0x7823`) steps it by one and wraps 44 → 0. Values above 44 give unrelated colours, and the 0–44 steps don't follow the usual colour wheel (hue 15 is cyan/blue). For these reasons the app never writes the colour and tells the user to press Fn + ] on the keyboard instead. A PC can't press Fn itself, because the firmware handles Fn internally.
 
-The app writes brightness, effect and speed live, queueing only the newest value while a slider is dragged. It saves once, 0.9 s after you stop adjusting.
+The app writes brightness, effect and speed live, queueing only the newest value while a slider is dragged. It saves once, 0.9 s after you stop adjusting. While the page is open it reads brightness, effect and speed again every 2 s (not within 2.5 s of a change made in the app), so changes made with the keyboard's Fn keys show up. To list those Fn keys it also reads keymap layer 1 when the page opens.
+
+**Per-key colours (not available so far).** Every effect lights the whole keyboard. What was checked:
+
+- **VIA.** The VIA definition that ships with the keyboard (`Timeless65 USB.JSON`) has only brightness, effect (0–18), speed and colour, all on channel 3. A read-only probe (VIA `0x08` "get value", channels 0–8 × ids 0–12) found real values only at channel 3, ids 1–4. Every other channel and id echoes the request back with zeros. The "keyboard value" reads (`0x02`, ids 1, 2, 4) also return only zeros.
+- **The chip is an Evision VS11K09A.** The official app is Evision's generic driver (profile `DeviceNUMInfo` = `eevision_A_kb_001_20180108_ak60`). MI_03 is Evision's protocol, and config bytes 1–2 and 8–9 hold the lighting that VIA shows (effect, brightness, saturation, hue). The generic driver has a per-key "Custom" effect (mode 20 = `0x14`, as in OpenRGB's Evision support) and a per-key editor. Its key map gives each key a light index (in that generic map H, J, K, L are 69–72).
+- **Custom mode exists, but nothing can fill it.** Tested on a real keyboard (2026-12-01, with the owner watching):
+  - VIA effect 20 is refused: the keyboard falls back to effect 1 (Wave).
+  - Writing `0x14` (20) to config byte 1 with MI_03 `0x06` is accepted. VIA then reads effect 20 too, and every key goes dark, as expected for an empty per-key colour table.
+  - Evision's "read custom colour data" (`0x10`) and "write custom colour data" (`0x11`, tried with red for light indices 69–72 = H J K L) both answer with status `FF` in byte 7 of the echo. Supported commands answer `00` there. Nothing lit up.
+  - Config reads (`0x05`) past byte `0x36` return `FF` up to `0x3F` and zeros after that, so there's no colour table in reach.
+  - The effect was then set back to 7 the same way.
+
+  Without the command that loads the colour table, per-key colours can't be set. Blind tries of other command numbers weren't made, because unknown MI_03 commands could hit flash (`0x23` already erases the screen memory).
+- **No mixing.** Even where the custom mode exists, it shows a fixed colour per key for the whole keyboard. No mode keeps some keys solid while the rest animates.
 
 ### Fn layer (keymap layer 1)
 
@@ -141,4 +155,5 @@ These run without opening the window. Output goes to the file you name.
 | `--light-watch out.txt seconds` | No | Logs every change of the lighting values, for example while you press the keyboard's own lighting keys. |
 | `--light-set out.txt b0 b1` | Yes (not saved) | Writes raw colour bytes. For research only. |
 | `--shot out.png [--load f] [--slot n] [--knob\|--light\|--fn] [--bottom]` | No | Opens the UI, saves a screenshot, then closes. `--load` replaces the screen's picture in your saved settings. |
+| `--shot out.png --light [--fx n] [--bottom]` or `--shot out.png --knob [--bottom]` | No | Lighting page: preview effect `n` (as when pointing at it). `--bottom` scrolls the right-hand column of the Lighting or Knob page to the end. |
 | `--shot out.png --fn [--second] [--select row,col] [--tab n] [--clock]` | No | Fn keys page: show the second set, pick a key (matrix row and column, e.g. `2,1` for Q), open an editor tab (0–5), draw a clock instead of your picture on the keyboard's screen. |
