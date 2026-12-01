@@ -1,0 +1,15 @@
+# Build output: publish the exe on the GitHub Releases page instead
+*.exe
+*.pdb
+
+# Test-hook output and local logs
+*.log
+out*.txt
+probe*.txt
+
+# Editor and OS files
+.vs/
+.vscode/
+.claude/
+Thumbs.db
+desktop.ini
