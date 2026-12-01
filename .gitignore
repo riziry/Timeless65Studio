@@ -13,3 +13,6 @@ probe*.txt
 .claude/
 Thumbs.db
 desktop.ini
+
+# Release packages made by dist.bat
+dist/

@@ -65,7 +65,9 @@ No SDK or Visual Studio needed. Windows already includes the C# compiler:
 build.bat
 ```
 
-This produces `Timeless65Studio.exe` next to the sources. The compiler that ships with Windows supports C# 5, so newer C# features (string interpolation, `?.`, expression-bodied members) won't build.
+This produces `Timeless65Studio.exe` next to the sources. To make release files, set the version in `AssemblyInfo.cs` and run `dist.bat 1.0.0`. It builds, then puts the exe, a zip (exe + license) and `SHA256SUMS.txt` in `dist\`.
+
+The compiler that ships with Windows supports C# 5, so newer C# features (string interpolation, `?.`, expression-bodied members) won't build.
 
 | File | Contents |
 |---|---|
@@ -78,6 +80,7 @@ This produces `Timeless65Studio.exe` next to the sources. The compiler that ship
 | `Tray.cs` | Tray icon, start with Windows, the Alt + Tab switcher |
 | `Ui.cs` | Shared colours and controls |
 | `Store.cs` | Settings and log files |
+| `AssemblyInfo.cs` | Version number shown in the exe's properties |
 
 How the keyboard's USB protocol works, its quirks, and the command-line test hooks are documented in **[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
 
