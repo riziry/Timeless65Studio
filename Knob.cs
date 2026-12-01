@@ -74,9 +74,109 @@ namespace T65
     }
 
     public sealed class TurnPreset { public string Title, Sub, Glyph; public int Ccw, Cw; }
-    public sealed class PressPreset { public string Title, Glyph; public int Code; }
+    public sealed class PressPreset { public string Title, Glyph, Tip; public int Code; }
 
-    /// <summary>"Knob" page: what turning left/right and pressing the knob do.</summary>
+    /// <summary>
+    /// A saved knob setup: what turning left/right and pressing do, normally [0] and while holding Fn [1].
+    /// Press holds the action itself: a shortcut the app performs (see KnobPage.NeedsApp) is stored as the shortcut.
+    /// </summary>
+    public sealed class KnobPreset
+    {
+        public int Id;
+        public string Name;
+        public readonly int[] Ccw = new int[2], Cw = new int[2], Press = new int[2];
+
+        public void CopyFrom(KnobPreset o) { for (int l = 0; l < 2; l++) { Ccw[l] = o.Ccw[l]; Cw[l] = o.Cw[l]; Press[l] = o.Press[l]; } }
+    }
+
+    /// <summary>The knob presets, kept in knob-presets.txt: one per line, "id|name|ccw cw press|ccw cw press" (hex, normal then Fn).</summary>
+    public static class KnobPresets
+    {
+        public const int Max = 8, MaxName = 32;
+        static List<KnobPreset> all;
+        static string FilePath { get { return System.IO.Path.Combine(Store.Dir, "knob-presets.txt"); } }
+
+        public static List<KnobPreset> All { get { if (all == null) all = Load(); return all; } }
+
+        /// <summary>How the knob came: volume and mute; with Fn, previous / next track and play / pause.</summary>
+        public static KnobPreset Factory() { return Make(0, "As it came", Keys.VolDown, Keys.VolUp, Keys.Mute, Keys.Prev, Keys.Next, Keys.PlayPause); }
+
+        static KnobPreset Make(int id, string name, int ccw0, int cw0, int press0, int ccw1, int cw1, int press1)
+        {
+            var p = new KnobPreset { Id = id, Name = name };
+            p.Ccw[0] = ccw0; p.Cw[0] = cw0; p.Press[0] = press0;
+            p.Ccw[1] = ccw1; p.Cw[1] = cw1; p.Press[1] = press1;
+            return p;
+        }
+
+        static List<KnobPreset> Load()
+        {
+            try
+            {
+                if (System.IO.File.Exists(FilePath))
+                    return System.IO.File.ReadAllLines(FilePath).Select(Parse).Where(p => p != null).ToList();
+            }
+            catch (Exception ex) { Store.Log("knob presets: " + ex.Message); }
+            // first run: two starters
+            return new List<KnobPreset>
+            {
+                Make(1, "Volume & music", Keys.VolDown, Keys.VolUp, Keys.Mute, Keys.Prev, Keys.Next, Keys.PlayPause),
+                Make(2, "Scroll & tabs", Keys.WheelUp, Keys.WheelDown, Keys.Mute, Keys.Ctrl | Keys.Shift | Keys.Tab, Keys.Ctrl | Keys.Tab, Keys.PlayPause),
+            };
+        }
+
+        public static void Save()
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(Store.Dir);
+                System.IO.File.WriteAllLines(FilePath, All.Select(p => p.Id + "|" + p.Name + "|" + Hex(p, 0) + "|" + Hex(p, 1)));
+            }
+            catch (Exception ex) { Store.Log("knob presets save: " + ex.Message); }
+        }
+
+        static string Hex(KnobPreset p, int l) { return p.Ccw[l].ToString("X4") + " " + p.Cw[l].ToString("X4") + " " + p.Press[l].ToString("X4"); }
+
+        static KnobPreset Parse(string line)
+        {
+            var f = line.Split('|');
+            int id;
+            if (f.Length != 4 || !int.TryParse(f[0], out id)) return null;
+            var a = f[2].Split(' '); var b = f[3].Split(' ');
+            if (a.Length != 3 || b.Length != 3) return null;
+            try
+            {
+                return Make(id, CleanName(f[1], "Preset"), Convert.ToInt32(a[0], 16), Convert.ToInt32(a[1], 16), Upgrade(Convert.ToInt32(a[2], 16)),
+                    Convert.ToInt32(b[0], 16), Convert.ToInt32(b[1], 16), Upgrade(Convert.ToInt32(b[2], 16)));
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// The "Task view" press used to be the keyboard's own Win + Tab key (0x7F0D). It is now done by the app
+        /// (Win + Tab, then Enter on the next press), so presets saved the old way get the new one.
+        /// </summary>
+        static int Upgrade(int press) { return press == 0x7F0D ? Keys.Win | Keys.Tab : press; }
+
+        /// <summary>A usable preset name: no line breaks or "|", at most MaxName characters, never empty.</summary>
+        public static string CleanName(string s, string fallback)
+        {
+            s = (s ?? "").Replace("|", "/").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (s.Length > MaxName) s = s.Substring(0, MaxName).Trim();
+            return s.Length > 0 ? s : fallback;
+        }
+
+        public static int NextId() { return All.Count == 0 ? 1 : All.Max(p => p.Id) + 1; }
+
+        /// <summary>Id of the preset last put on the knob (0 = none).</summary>
+        public static int LastApplied
+        {
+            get { return Store.Settings.I("knobPresetLast", 0); }
+            set { Store.Settings.Set("knobPresetLast", value); Store.Settings.Save(); }
+        }
+    }
+
+    /// <summary>"Knob" page: presets, and what turning left/right and pressing the knob do (normally and while holding Fn).</summary>
     public class KnobPage : Grid
     {
         static readonly TurnPreset[] Turns =
@@ -103,12 +203,39 @@ namespace T65
             new PressPreset { Title = "Next track", Glyph = "", Code = Keys.Next },
             new PressPreset { Title = "Lock PC", Glyph = "", Code = Keys.Win | 0x0F },
             new PressPreset { Title = "Show desktop", Glyph = "", Code = Keys.Win | 0x07 },
-            new PressPreset { Title = "Task view", Glyph = "", Code = 0x7F0D },   // keyboard's own Win+Tab
+            new PressPreset { Title = "Task view", Glyph = "", Code = Keys.Win | Keys.Tab,   // done by the app: press once to open, again to pick (Switcher.TaskViewPress)
+                Tip = "The first press opens Task view. Press again to open the window you picked (turn the knob with “Arrows ← →” to move between windows). Done by this app, so it keeps running in the tray." },
             new PressPreset { Title = "Screenshot", Glyph = "", Code = Keys.Win | Keys.Shift | 0x16 },
             new PressPreset { Title = "File Explorer", Glyph = "", Code = 0x7F0E },   // keyboard's own Win+E
             new PressPreset { Title = "Calculator", Glyph = "", Code = Keys.Calc },
             new PressPreset { Title = "Reset zoom", Glyph = "", Code = Keys.Ctrl | Keys.Zero },
         };
+
+        /// <summary>Friendlier names for the shortcuts the turn tiles use.</summary>
+        static readonly Dictionary<int, string> actNames = new Dictionary<int, string>
+        {
+            { Switcher.KeyLeft, "Previous window" }, { Switcher.KeyRight, "Next window" },
+            { Keys.Ctrl | Keys.Minus, "Zoom out" }, { Keys.Ctrl | Keys.Equal, "Zoom in" },
+            { Keys.Ctrl | 0x1D, "Undo" }, { Keys.Ctrl | 0x1C, "Redo" },
+            { Keys.Ctrl | Keys.Shift | Keys.Tab, "Previous tab" }, { Keys.Ctrl | Keys.Tab, "Next tab" },
+            { Keys.Win | Keys.Ctrl | Keys.Left, "Previous desktop" }, { Keys.Win | Keys.Ctrl | Keys.Right, "Next desktop" },
+        };
+
+        /// <summary>One knob action in words.</summary>
+        static string Act(int kc) { string s; return actNames.TryGetValue(kc, out s) ? s : Keys.Name(kc); }
+
+        /// <summary>A turn left / right pair in words: the tile's title when it is one of the tiles.</summary>
+        static string TurnName(int ccw, int cw)
+        {
+            var t = Turns.FirstOrDefault(p => p.Ccw == ccw && p.Cw == cw);
+            return t != null ? t.Title : Act(ccw) + " / " + Act(cw);
+        }
+
+        static string PressName(int kc)
+        {
+            var p = Presses.FirstOrDefault(x => x.Code == kc);
+            return p != null ? p.Title : Act(kc);
+        }
 
         readonly Action<string> toast;
         readonly Action trayChanged;
@@ -117,14 +244,18 @@ namespace T65
         int layer;                          // 0 = normal, 1 = while holding Fn
         readonly int[] click = new int[2], ccw = new int[2], cw = new int[2];
         bool loaded, busy;
+        int renaming;                       // id of the preset whose name is being edited (0 = none)
 
         Seg layerSeg;
-        UniformGrid turnGrid, pressGrid;
-        Border turnCustom, pressCustom, overlay;
+        UniformGrid turnGrid, pressGrid, presetGrid;
+        Border turnCustom, pressCustom, overlay, presetNote, oldTaskNote;
         Recorder recLeft, recRight, recPress;
-        TextBlock lblLeft, lblRight, lblPress, status;
+        TextBlock status, nowTitle, presetNoteText;
+        readonly TextBlock[,] nowCells = new TextBlock[3, 2];
+        readonly TextBlock[] nowHeads = new TextBlock[2];
         Canvas knobArt;
         RotateTransform knobRot;
+        ScrollViewer scroll;
         readonly List<Border> turnTiles = new List<Border>(), pressTiles = new List<Border>();
 
         public KnobPage(Action<string> toast, Action trayChanged)
@@ -136,6 +267,9 @@ namespace T65
             ColumnDefinitions.Add(new ColumnDefinition());
             Children.Add(BuildArt());
             var sp = new StackPanel();
+            sp.Children.Add(BuildPresetsCard());
+            var part = K.T("Change one part", 15, K.Text, FontWeights.SemiBold); part.Margin = new Thickness(2, 6, 0, 10);
+            sp.Children.Add(part);
             layerSeg = new Seg("Normal", "While holding Fn") { Margin = new Thickness(0, 0, 0, 14) };
             layerSeg.Changed += i => { layer = i; Refresh(); };
             sp.Children.Add(layerSeg);
@@ -143,7 +277,7 @@ namespace T65
             sp.Children.Add(BuildPressCard());
             sp.Children.Add(BuildBackgroundCard());
             sp.Children.Add(BuildResetCard());
-            var sv = new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 10, 0) };
+            var sv = scroll = new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 10, 0) };
             Grid.SetColumn(sv, 2);
             Children.Add(sv);
 
@@ -163,7 +297,7 @@ namespace T65
             var g = new Grid { VerticalAlignment = VerticalAlignment.Top };
             var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
 
-            knobArt = new Canvas { Width = 300, Height = 300, Margin = new Thickness(0, 30, 0, 10) };
+            knobArt = new Canvas { Width = 300, Height = 300, Margin = new Thickness(0, 16, 0, 8) };
             // arrows around the knob
             knobArt.Children.Add(Arc(150, 150, 140, 200, 250, K.Accent));
             knobArt.Children.Add(Arc(150, 150, 140, 290, 340, K.Accent));
@@ -193,10 +327,7 @@ namespace T65
             knobArt.Children.Add(body);
             sp.Children.Add(knobArt);
 
-            // legend
-            lblLeft = Legend(sp, "", true, "Turn left");
-            lblRight = Legend(sp, "", false, "Turn right");
-            lblPress = Legend(sp, "", false, "Press");
+            sp.Children.Add(BuildNowTable());
             status = K.T("Changes are stored inside the keyboard right away. They work on any PC, even without this app.", 12, K.Dim);
             status.Margin = new Thickness(4, 14, 4, 0); status.TextAlignment = TextAlignment.Center; status.MaxWidth = 340;
             sp.Children.Add(status);
@@ -204,20 +335,48 @@ namespace T65
             return g;
         }
 
-        static TextBlock Legend(StackPanel sp, string glyph, bool mirror, string what)
+        /// <summary>"Right now": what the knob does on both layers; the column being changed on the right is highlighted.</summary>
+        UIElement BuildNowTable()
         {
-            var row = new Grid { Width = 330, Margin = new Thickness(0, 0, 0, 8) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
-            row.ColumnDefinitions.Add(new ColumnDefinition());
-            var ic = K.Icon(glyph, 16, K.Accent);
-            if (mirror) { ic.RenderTransformOrigin = new Point(0.5, 0.5); ic.RenderTransform = new ScaleTransform(-1, 1); }
-            row.Children.Add(ic);
-            var w = K.T(what, 13, K.Sub); w.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(w, 1); row.Children.Add(w);
-            var v = K.T("…", 13.5, K.Text, FontWeights.SemiBold); v.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(v, 2); row.Children.Add(v);
-            var b = new Border { Background = K.B(K.CardBg), BorderBrush = K.B(K.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 9, 12, 9), Child = row, Margin = new Thickness(0, 0, 0, 8) };
-            sp.Children.Add(b);
-            return v;
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int r = 0; r < 5; r++) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            nowTitle = K.T("Right now", 13.5, K.Text, FontWeights.SemiBold);
+            nowTitle.TextWrapping = TextWrapping.NoWrap; nowTitle.TextTrimming = TextTrimming.CharacterEllipsis; nowTitle.Margin = new Thickness(0, 0, 0, 10);
+            Grid.SetColumnSpan(nowTitle, 3); g.Children.Add(nowTitle);
+            string[] heads = { "Normal", "With Fn" };
+            for (int l = 0; l < 2; l++)
+            {
+                int ll = l;
+                var h = K.T(heads[l], 12, K.Dim, FontWeights.SemiBold);
+                h.Cursor = Cursors.Hand; h.ToolTip = "Change this one on the right";
+                h.MouseLeftButtonUp += (s, e) => layerSeg.Select(ll, true);
+                Grid.SetRow(h, 1); Grid.SetColumn(h, 1 + l); g.Children.Add(h);
+                nowHeads[l] = h;
+            }
+            string[] rows = { "Turn left", "Turn right", "Press" };
+            string[] glyphs = { "", "", "" };
+            for (int r = 0; r < 3; r++)
+            {
+                var lab = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0) };
+                var ic = K.Icon(glyphs[r], 14, K.Accent);
+                if (r == 0) { ic.RenderTransformOrigin = new Point(0.5, 0.5); ic.RenderTransform = new ScaleTransform(-1, 1); }
+                lab.Children.Add(ic);
+                var lt = K.T(rows[r], 12.5, K.Sub); lt.Margin = new Thickness(8, 0, 0, 0); lt.VerticalAlignment = VerticalAlignment.Center;
+                lab.Children.Add(lt);
+                Grid.SetRow(lab, 2 + r); g.Children.Add(lab);
+                for (int l = 0; l < 2; l++)
+                {
+                    var v = K.T("…", 12.5, K.Text, FontWeights.SemiBold);
+                    v.TextWrapping = TextWrapping.NoWrap; v.TextTrimming = TextTrimming.CharacterEllipsis; v.Margin = new Thickness(0, 9, 8, 0);
+                    Grid.SetRow(v, 2 + r); Grid.SetColumn(v, 1 + l); g.Children.Add(v);
+                    nowCells[r, l] = v;
+                }
+            }
+            return new Border { Width = 360, Background = K.B(K.CardBg), BorderBrush = K.B(K.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(16, 14, 10, 14), Child = g };
         }
 
         static Path Arc(double cx, double cy, double r, double a0, double a1, Color c)
@@ -227,6 +386,35 @@ namespace T65
             fig.Segments.Add(new ArcSegment(P(a1), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
             var geo = new PathGeometry(); geo.Figures.Add(fig);
             return new Path { Data = geo, Stroke = K.B(c, 0.55), StrokeThickness = 3, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        }
+
+        UIElement BuildPresetsCard()
+        {
+            var sp = new StackPanel();
+            presetGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, -10, 0) };
+            sp.Children.Add(presetGrid);
+            sp.SizeChanged += (s, e) => presetGrid.Columns = e.NewSize.Width >= 560 ? 2 : 1;   // one per row when the window is narrow
+
+            // shown when the knob was changed after a preset was put on it
+            var ng = new Grid();
+            ng.ColumnDefinitions.Add(new ColumnDefinition());
+            ng.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            ng.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            presetNoteText = K.T("", 12.5, K.Text); presetNoteText.VerticalAlignment = VerticalAlignment.Center;
+            ng.Children.Add(presetNoteText);
+            var upd = new Btn("Update preset", "", BtnKind.Normal) { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            upd.Click += () => { var p = LastPreset(); if (p != null) UpdatePreset(p); };
+            Grid.SetColumn(upd, 1); ng.Children.Add(upd);
+            var saveNew = new Btn("Save as new", "", BtnKind.Ghost) { Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            saveNew.Click += SaveCurrentAsNew;
+            Grid.SetColumn(saveNew, 2); ng.Children.Add(saveNew);
+            presetNote = new Border { Child = ng, Background = K.B(K.Mix(K.CardBg, K.Accent, 0.07)), BorderBrush = K.B(K.Mix(K.Line, K.Accent, 0.35)), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 6, 6, 6), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
+            sp.Children.Add(presetNote);
+
+            var tip = K.T("With “Keep running in the tray” on (below), you can also switch presets from the tray icon.", 12, K.Dim); tip.Margin = new Thickness(2, 0, 0, 0);
+            sp.Children.Add(tip);
+            return K.Card("Presets", "One click sets the whole knob: turning and pressing, normally and while holding Fn.", sp);
         }
 
         Border Tile(string glyph, string title, string sub, Action click)
@@ -272,13 +460,24 @@ namespace T65
         {
             var sp = new StackPanel();
             pressGrid = new UniformGrid { Columns = 3 };
-            foreach (var p in Presses) { var pp = p; var t = Tile(p.Glyph, p.Title, null, () => Apply(ccw[layer], cw[layer], pp.Code, pp.Title)); pressTiles.Add(t); pressGrid.Children.Add(t); }
+            foreach (var p in Presses)
+            {
+                var pp = p;
+                var t = Tile(p.Glyph, p.Title, null, () => Apply(ccw[layer], cw[layer], pp.Code, pp.Title));
+                if (p.Tip != null) t.ToolTip = p.Tip;
+                pressTiles.Add(t); pressGrid.Children.Add(t);
+            }
             var ct = Tile("", "Custom", null, () => { pressCustom.Visibility = Visibility.Visible; HighlightPress(-1, true); });
             pressTiles.Add(ct); pressGrid.Children.Add(ct);
             sp.Children.Add(pressGrid);
             recPress = new Recorder("Press");
             recPress.Recorded += kc => Apply(ccw[layer], cw[layer], kc, "Custom");
             pressCustom = new Border { Child = recPress, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
+            // the knob still has the keyboard's own Task view key (from before Task view was done by the app)
+            var ot = K.T("This press uses the keyboard's own Task view key, so pressing again only closes Task view. Click “Task view” above once to switch to the new one: "
+                + "press to open Task view, turn with “Arrows ← →” to move, press again to open that window.", 12, K.Text);
+            oldTaskNote = new Border { Background = K.B(K.C("#2A2516")), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 6, 8, 0), Child = ot, Visibility = Visibility.Collapsed };
+            sp.Children.Add(oldTaskNote);
             sp.Children.Add(pressCustom);
             return K.Card("Pressing the knob", null, sp);
         }
@@ -302,7 +501,7 @@ namespace T65
             var sp = new StackPanel();
             traySw = new Switch(Tray.KeepRunning);
             traySw.Changed += on => { Tray.KeepRunning = on; trayChanged(); UpdateSwitchNote(); };
-            sp.Children.Add(SwitchRow("Keep running in the tray", "Closing the window leaves a small icon next to the clock.", traySw));
+            sp.Children.Add(SwitchRow("Keep running in the tray", "Closing the window leaves a small icon next to the clock. Right-click it to switch knob presets.", traySw));
             autoSw = new Switch(Tray.StartWithWindows);
             autoSw.Changed += on =>
             {
@@ -314,7 +513,7 @@ namespace T65
             var nt = K.T("“Switch windows” is done by this app, so it only works while the app is running (window open or in the tray). Everything else is stored in the keyboard and works anywhere.", 12, K.Text);
             switchNote = new Border { Background = K.B(K.C("#2A2516")), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 10), Child = nt, Visibility = Visibility.Collapsed };
             sp.Children.Add(switchNote);
-            return K.Card("Running in the background", "Needed for “Switch windows”.", sp);
+            return K.Card("Running in the background", "Needed for “Switch windows”, and handy for switching presets.", sp);
         }
 
         /// <summary>Turns on tray mode (once) when a feature needs the app running. Returns true if it showed a toast.</summary>
@@ -340,12 +539,307 @@ namespace T65
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var tx = new StackPanel();
             tx.Children.Add(K.T("Back to how it came", 13.5, K.Text, FontWeights.Medium));
-            tx.Children.Add(K.T("Turn = volume, press = mute (for this layer).", 12, K.Dim));
+            tx.Children.Add(K.T("Turn = volume, press = mute. With Fn: previous / next track, play / pause.", 12, K.Dim));
             g.Children.Add(tx);
-            var rb = new Btn("Reset", "", BtnKind.Normal) { VerticalAlignment = VerticalAlignment.Center };
-            rb.Click += () => Apply(Keys.VolDown, Keys.VolUp, Keys.Mute, "Default");
+            var rb = new Btn("Reset", "", BtnKind.Normal) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            rb.Click += () => ApplyPreset(KnobPresets.Factory(), false);
             Grid.SetColumn(rb, 1); g.Children.Add(rb);
             return K.Card(null, null, g);
+        }
+
+        // ───────────── presets ─────────────
+
+        void FillPresets()
+        {
+            presetGrid.Children.Clear();
+            var all = KnobPresets.All;
+            int active = loaded ? all.FindIndex(Matches) : -1;
+            for (int i = 0; i < all.Count; i++) presetGrid.Children.Add(PresetCard(all[i], i, i == active));
+            if (all.Count < KnobPresets.Max) presetGrid.Children.Add(AddCard());
+            var last = LastPreset();
+            bool drifted = loaded && active < 0 && last != null;
+            presetNote.Visibility = drifted ? Visibility.Visible : Visibility.Collapsed;
+            if (drifted) presetNoteText.Text = "The knob changed since you put “" + last.Name + "” on it.";
+            nowTitle.Text = !loaded ? "Right now" : active >= 0 ? "Right now: " + all[active].Name : "Right now: your own setup";
+        }
+
+        UIElement PresetCard(KnobPreset p, int index, bool active)
+        {
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // number, name, and on hover: rename / update / delete
+            var nt = K.T((index + 1).ToString(), 12, active ? K.C("#1A1006") : K.Sub, FontWeights.SemiBold);
+            nt.HorizontalAlignment = HorizontalAlignment.Center; nt.VerticalAlignment = VerticalAlignment.Center;
+            g.Children.Add(new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = K.B(active ? K.Accent : K.Card2), Child = nt, VerticalAlignment = VerticalAlignment.Center });
+            FrameworkElement name;
+            if (renaming == p.Id) name = RenameBox(p);
+            else
+            {
+                var t = K.T(p.Name, 14, K.Text, FontWeights.SemiBold);
+                t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis;
+                name = t;
+            }
+            name.Margin = new Thickness(10, 0, 6, 0); name.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(name, 1); g.Children.Add(name);
+
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Opacity = 0 };
+            actions.Children.Add(IconBtn("", "Rename", () => { renaming = p.Id; FillPresets(); }));
+            actions.Children.Add(IconBtn("", "Save the knob's current settings into this preset", () => UpdatePreset(p)));
+            actions.Children.Add(IconBtn("", "Delete this preset", () => DeletePreset(p)));
+            right.Children.Add(actions);
+            if (active)
+            {
+                var bt = K.T("On the knob", 11, K.Accent, FontWeights.SemiBold);
+                right.Children.Add(new Border { Background = K.B(K.AccentSoft), CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 3), Margin = new Thickness(4, 0, 0, 0), Child = bt, VerticalAlignment = VerticalAlignment.Center });
+            }
+            Grid.SetColumn(right, 2); g.Children.Add(right);
+
+            // what it does: turning and pressing, normally and with Fn
+            var tg = new Grid { Margin = new Thickness(2, 10, 0, 0) };
+            tg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
+            tg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+            tg.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int r = 0; r < 3; r++) tg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Cell(tg, 0, 1, "Turn", 11, K.Dim); Cell(tg, 0, 2, "Press", 11, K.Dim);
+            Cell(tg, 1, 0, "Normal", 12, K.Sub); Cell(tg, 1, 1, TurnName(p.Ccw[0], p.Cw[0]), 12.5, K.Text); Cell(tg, 1, 2, PressName(p.Press[0]), 12.5, K.Text);
+            Cell(tg, 2, 0, "With Fn", 12, K.Sub); Cell(tg, 2, 1, TurnName(p.Ccw[1], p.Cw[1]), 12.5, K.Text); Cell(tg, 2, 2, PressName(p.Press[1]), 12.5, K.Text);
+            Grid.SetRow(tg, 1); Grid.SetColumnSpan(tg, 3); g.Children.Add(tg);
+
+            var rest = active ? K.Mix(K.Bg, K.Accent, 0.06) : K.Bg;
+            var bg = K.B(rest);
+            var card = new Border { Background = bg, BorderBrush = K.B(active ? K.Accent : K.Line), BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(12, 11, 8, 12), Margin = new Thickness(0, 0, 10, 10), Child = g, Cursor = Cursors.Hand,
+                ToolTip = active ? "This preset is on the knob now" : "Click to put this preset on the knob" };
+            card.MouseEnter += (s, e) => { K.Fade(actions, 1, 120); K.Tint(bg, K.Mix(rest, Colors.White, 0.05), 100); };
+            card.MouseLeave += (s, e) => { K.Fade(actions, 0, 160); K.Tint(bg, rest, 150); };
+            card.MouseLeftButtonUp += (s, e) => { if (renaming != p.Id) ApplyPreset(p, false); };
+            return card;
+        }
+
+        static void Cell(Grid g, int r, int c, string text, double size, Color color)
+        {
+            var t = K.T(text, size, color, r > 0 && c > 0 ? FontWeights.Medium : FontWeights.Normal);
+            t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, r > 0 ? 4 : 0, 8, 0);
+            if (r > 0 && c > 0) t.ToolTip = text;
+            Grid.SetRow(t, r); Grid.SetColumn(t, c); g.Children.Add(t);
+        }
+
+        static Btn IconBtn(string glyph, string tip, Action click)
+        {
+            var b = new Btn(null, glyph, BtnKind.Ghost) { ToolTip = tip, Padding = new Thickness(7, 5, 7, 5) };
+            b.Click += click;
+            return b;
+        }
+
+        /// <summary>Dashed "save current setup as a new preset" tile.</summary>
+        UIElement AddCard()
+        {
+            var g = new Grid { Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 10, 10), MinHeight = 96, Background = Brushes.Transparent,
+                ToolTip = "Saves what the knob does now (turning and pressing, normally and with Fn) as a new preset" };
+            var r = new Rectangle { RadiusX = 12, RadiusY = 12, Stroke = K.B(K.Line), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 } };
+            g.Children.Add(r);
+            var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(K.Icon("", 16, K.Accent));
+            var t = K.T("Save current setup", 13, K.Text, FontWeights.SemiBold); t.Margin = new Thickness(0, 7, 0, 0); t.HorizontalAlignment = HorizontalAlignment.Center;
+            sp.Children.Add(t);
+            var s2 = K.T("as a new preset", 12, K.Sub); s2.HorizontalAlignment = HorizontalAlignment.Center;
+            sp.Children.Add(s2);
+            g.Children.Add(sp);
+            g.MouseEnter += (a, e) => r.Stroke = K.B(K.Accent);
+            g.MouseLeave += (a, e) => r.Stroke = K.B(K.Line);
+            g.MouseLeftButtonUp += (a, e) => SaveCurrentAsNew();
+            return g;
+        }
+
+        static Style editStyle;
+
+        /// <summary>Flat dark text box (the default one turns blue on hover and focus).</summary>
+        static Style EditStyle
+        {
+            get
+            {
+                if (editStyle == null)
+                    editStyle = (Style)System.Windows.Markup.XamlReader.Parse(
+@"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='TextBox'>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='TextBox'>
+        <Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='7'>
+          <ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='Center'/>
+        </Border>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>");
+                return editStyle;
+            }
+        }
+
+        /// <summary>Inline name editor: Enter or clicking elsewhere keeps the name, Esc cancels.</summary>
+        FrameworkElement RenameBox(KnobPreset p)
+        {
+            var tb = new TextBox { Text = p.Name, MaxLength = KnobPresets.MaxName, FontSize = 14, FontWeight = FontWeights.SemiBold, FontFamily = K.Font,
+                Foreground = K.B(K.Text), Background = K.B(K.Card2), BorderBrush = K.B(K.Accent), BorderThickness = new Thickness(1.5), CaretBrush = K.B(K.Text),
+                SelectionBrush = K.B(K.Accent), Padding = new Thickness(6, 2, 6, 3), Style = EditStyle };
+            Action<bool> done = keep =>
+            {
+                if (renaming != p.Id) return;
+                renaming = 0;
+                if (keep) { p.Name = KnobPresets.CleanName(tb.Text, p.Name); KnobPresets.Save(); }
+                FillPresets();
+            };
+            tb.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; done(true); }
+                else if (e.Key == Key.Escape) { e.Handled = true; done(false); }
+            };
+            tb.LostKeyboardFocus += (s, e) => done(true);
+            tb.Loaded += (s, e) => { tb.Focus(); tb.SelectAll(); };
+            return tb;
+        }
+
+        KnobPreset CurrentAsPreset()
+        {
+            var p = new KnobPreset();
+            for (int l = 0; l < 2; l++) { p.Ccw[l] = ccw[l]; p.Cw[l] = cw[l]; p.Press[l] = PressAction(l); }
+            return p;
+        }
+
+        bool Matches(KnobPreset p)
+        {
+            for (int l = 0; l < 2; l++) if (p.Ccw[l] != ccw[l] || p.Cw[l] != cw[l] || p.Press[l] != PressAction(l)) return false;
+            return true;
+        }
+
+        KnobPreset LastPreset() { int id = KnobPresets.LastApplied; return id == 0 ? null : KnobPresets.All.FirstOrDefault(p => p.Id == id); }
+
+        /// <summary>
+        /// Index of the preset that is on the knob: from the values read from the keyboard, or, before the knob
+        /// has been read, the preset applied last. -1 if none.
+        /// </summary>
+        public int ActivePresetIndex()
+        {
+            var all = KnobPresets.All;
+            if (loaded) return all.FindIndex(Matches);
+            int id = KnobPresets.LastApplied;
+            return id == 0 ? -1 : all.FindIndex(p => p.Id == id);
+        }
+
+        void SaveCurrentAsNew()
+        {
+            if (!loaded) return;
+            var all = KnobPresets.All;
+            if (all.Count >= KnobPresets.Max) { toast("You can keep up to " + KnobPresets.Max + " presets"); return; }
+            var p = CurrentAsPreset();
+            p.Id = KnobPresets.NextId();
+            p.Name = "Preset " + (all.Count + 1);
+            all.Add(p);
+            KnobPresets.Save();
+            KnobPresets.LastApplied = p.Id;
+            renaming = p.Id;      // name it right away
+            FillPresets();
+        }
+
+        void UpdatePreset(KnobPreset p)
+        {
+            if (!loaded) return;
+            p.CopyFrom(CurrentAsPreset());
+            KnobPresets.Save();
+            KnobPresets.LastApplied = p.Id;
+            FillPresets();
+            toast("Saved the knob's current settings into “" + p.Name + "”");
+        }
+
+        void DeletePreset(KnobPreset p)
+        {
+            if (!AppDialog.Ask(this, DlgKind.Danger, "Delete this preset?", "“" + p.Name + "” will be removed. The knob keeps what it does now.", "Delete", "Cancel")) return;
+            KnobPresets.All.Remove(p);
+            KnobPresets.Save();
+            if (KnobPresets.LastApplied == p.Id) KnobPresets.LastApplied = 0;
+            FillPresets();
+        }
+
+        /// <summary>Puts a preset on the knob (both layers), reads it back and updates the page. Also used by the tray menu.</summary>
+        public void ApplyPreset(KnobPreset p, bool fromTray)
+        {
+            if (busy) { Say(fromTray, "The knob is busy, try again in a moment"); return; }
+            renaming = 0;
+            if (loaded && Matches(p))
+            {
+                if (p.Id > 0) KnobPresets.LastApplied = p.Id;
+                Refresh();
+                Say(fromTray, p.Id == 0 ? "The knob is already as it came" : "“" + p.Name + "” is already on the knob");
+                return;
+            }
+            // shortcuts with Ctrl/Shift/Alt/Win on the press are performed by the app (see NeedsApp)
+            var code = new int[2];
+            for (int l = 0; l < 2; l++)
+            {
+                bool assisted = NeedsApp(p.Press[l]);
+                Switcher.SetAssist(l, assisted ? p.Press[l] : 0);
+                code[l] = assisted ? Switcher.AssistKey(l) : p.Press[l];
+            }
+            busy = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null; bool read = false;
+                int[] a = new int[2], b = new int[2], c = new int[2];
+                try
+                {
+                    using (var v = Via.Open())
+                    {
+                        for (int l = 0; l < 2; l++)
+                        {
+                            v.SetTurn(l, false, p.Ccw[l]); v.SetTurn(l, true, p.Cw[l]);
+                            v.SetKeyBuf(l, Via.KnobRow, Via.KnobCol, code[l]);
+                        }
+                        for (int l = 0; l < 2; l++) { a[l] = v.GetTurn(l, false); b[l] = v.GetTurn(l, true); c[l] = v.GetKeyBuf(l, Via.KnobRow, Via.KnobCol); }
+                        read = true;
+                    }
+                    for (int l = 0; l < 2; l++) if (a[l] != p.Ccw[l] || b[l] != p.Cw[l] || c[l] != code[l]) err = "the keyboard didn't keep the new setting";
+                    Store.Log(string.Format("knob preset {0}: L0 {1:X4}/{2:X4}/{3:X4}  L1 {4:X4}/{5:X4}/{6:X4}{7}", p.Name, c[0], a[0], b[0], c[1], a[1], b[1], err == null ? "" : " FAILED"));
+                }
+                catch (Exception ex) { err = ex.Message; Store.Log("knob preset: " + ex); }
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    busy = false;
+                    if (read)
+                    {
+                        for (int l = 0; l < 2; l++) { ccw[l] = a[l]; cw[l] = b[l]; click[l] = c[l]; }
+                        if (!loaded) { loaded = true; K.Fade(overlay, 0, 250); overlay.IsHitTestVisible = false; }
+                    }
+                    if (err == null && p.Id > 0) KnobPresets.LastApplied = p.Id;
+                    if (!read)
+                    {
+                        // the knob's state is unknown now: read it again (shows the error if the keyboard is gone)
+                        Invalidate();
+                        if (IsVisible) Shown();
+                        Say(fromTray, "Couldn't change the knob: " + err);
+                        return;
+                    }
+                    Refresh();
+                    if (err != null) { Say(fromTray, "Couldn't change the knob: " + err); return; }
+                    bool switching = (ccw[0] == Switcher.KeyLeft && cw[0] == Switcher.KeyRight) || (ccw[1] == Switcher.KeyLeft && cw[1] == Switcher.KeyRight);
+                    bool assisted = click[0] == Switcher.AssistKey(0) || click[1] == Switcher.AssistKey(1);
+                    if (!((switching || assisted) && EnsureBackground(switching ? "the knob can switch windows" : "the knob press shortcut works")))
+                        Say(fromTray, p.Id == 0 ? "The knob is back to how it came" : "“" + p.Name + "” is on the knob now");
+                    Wiggle();
+                }));
+            });
+        }
+
+        /// <summary>A message in the window, or as a tray notification when the window is hidden.</summary>
+        void Say(bool fromTray, string msg)
+        {
+            var w = Window.GetWindow(this);
+            if (fromTray && (w == null || !w.IsVisible || w.WindowState == WindowState.Minimized)) Tray.Balloon(msg);
+            else toast(msg);
         }
 
         // ───────────── state ─────────────
@@ -378,27 +872,45 @@ namespace T65
                     loaded = true;
                     K.Fade(overlay, 0, 250); overlay.IsHitTestVisible = false;
                     Refresh();
+                    // test hook for screenshots: --shot … --knob --bottom
+                    var args = Environment.GetCommandLineArgs();
+                    if (args.Contains("--shot") && args.Contains("--bottom")) Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToEnd()), System.Windows.Threading.DispatcherPriority.Loaded);
                 }));
             });
         }
 
-        public void Invalidate() { loaded = false; overlay.Opacity = 1; overlay.IsHitTestVisible = true; ((TextBlock)overlay.Child).Text = "Reading the knob settings from your keyboard…"; }
+        public void Invalidate()
+        {
+            loaded = false;
+            overlay.BeginAnimation(UIElement.OpacityProperty, null);   // a finished fade would otherwise keep it hidden
+            overlay.Opacity = 1; overlay.IsHitTestVisible = true;
+            ((TextBlock)overlay.Child).Text = "Reading the knob settings from your keyboard…";
+        }
 
         void Refresh()
         {
-            lblLeft.Text = Keys.Name(ccw[layer]);
-            lblRight.Text = Keys.Name(cw[layer]);
-            if (ccw[layer] == Switcher.KeyLeft && cw[layer] == Switcher.KeyRight) { lblLeft.Text = "Previous window"; lblRight.Text = "Next window"; }
+            // "Right now" table, both layers; the one being changed is highlighted
+            for (int l = 0; l < 2; l++)
+            {
+                bool on = l == layer;
+                nowHeads[l].Foreground = K.B(on ? K.Accent : K.Dim);
+                nowCells[0, l].Text = Act(ccw[l]);
+                nowCells[1, l].Text = Act(cw[l]);
+                nowCells[2, l].Text = PressName(PressAction(l));
+                for (int r = 0; r < 3; r++) { nowCells[r, l].Foreground = K.B(on ? K.Text : K.Sub); nowCells[r, l].ToolTip = nowCells[r, l].Text; }
+                if (click[l] == Switcher.AssistKey(l)) nowCells[2, l].ToolTip = nowCells[2, l].Text + " (done by this app, so it needs the app running)";
+            }
             UpdateSwitchNote();
             int press = PressAction(layer);
-            lblPress.Text = Keys.Name(press) + (click[layer] == Switcher.AssistKey(layer) ? "  (via app)" : "");
             int ti = Array.FindIndex(Turns, p => p.Ccw == ccw[layer] && p.Cw == cw[layer]);
             HighlightTurn(ti < 0 ? Turns.Length : ti);
             ShowTurnCustom(ti < 0);
             int pi = Array.FindIndex(Presses, p => p.Code == press);
             HighlightPress(pi < 0 ? Presses.Length : pi, false);
             pressCustom.Visibility = pi < 0 ? Visibility.Visible : Visibility.Collapsed;
+            oldTaskNote.Visibility = click[layer] == 0x7F0D ? Visibility.Visible : Visibility.Collapsed;
             recLeft.Show(ccw[layer]); recRight.Show(cw[layer]); recPress.Show(press);
+            FillPresets();
         }
 
         void ShowTurnCustom(bool on)
@@ -430,12 +942,13 @@ namespace T65
             int l = layer;
             // shortcut presses: the keyboard sends F21/F22 and the app performs the shortcut
             bool assisted = NeedsApp(newClick);
+            string assistSaved = newClick == (Keys.Win | Keys.Tab) ? "Saved — press once for Task view, press again to open the window you picked" : "Saved — the app performs this shortcut";
             if (newClick != click[l] || assisted) Switcher.SetAssist(l, assisted ? newClick : 0);
             if (assisted) newClick = Switcher.AssistKey(l);
             if (newCcw == ccw[l] && newCw == cw[l] && newClick == click[l])
             {
                 Refresh();
-                if (assisted) { EnsureBackground("the knob press shortcut"); toast("Saved — the app performs this shortcut"); Wiggle(); }
+                if (assisted) { EnsureBackground("the knob press shortcut"); toast(assistSaved); Wiggle(); }
                 return;
             }
             busy = true;
@@ -464,7 +977,7 @@ namespace T65
                     {
                         bool switching = ccw[l] == Switcher.KeyLeft && cw[l] == Switcher.KeyRight;
                         if ((switching || assisted) && EnsureBackground(switching ? "the knob can switch windows" : "the knob press shortcut works")) { }
-                        else toast(assisted ? "Saved — the app performs this shortcut" : "Saved to the keyboard — give the knob a try");
+                        else toast(assisted ? assistSaved : "Saved to the keyboard — give the knob a try");
                         Wiggle();
                     }
                 }));

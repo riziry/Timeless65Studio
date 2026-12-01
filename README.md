@@ -16,8 +16,10 @@ A small, fast Windows app for the **Timeless65** keyboard. It does the job of th
 - Sync the keyboard clock with one click.
 
 **Knob**
+- **Presets:** one click sets the whole knob (turning and pressing, normally and while holding Fn). Two to start with: "Volume & music" (volume and mute; with Fn, tracks and play / pause) and "Scroll & tabs" (scrolling and mute; with Fn, browser tabs and play / pause). Save your own setup as a preset, rename, update or delete presets, and switch them from the tray icon too.
 - Choose what turning does: volume, tracks, scrolling, zoom, browser tabs, virtual desktops, arrows, undo/redo and more, or any custom key.
 - Choose what pressing does: mute, play/pause, lock PC, screenshot, calculator and more.
+- **Task view** on the press: the first press opens Task view, turning with "Arrows ← →" moves between windows, and the next press opens the one you picked. The app does this, so it needs to be running (window or tray).
 - Separate settings for normal use and while holding Fn.
 - **Switch windows:** turn the knob to move through open windows like Alt + Tab. This one needs the app running in the background (it can sit in the tray and start with Windows).
 
@@ -57,6 +59,7 @@ Settings and a log are stored in `%LOCALAPPDATA%\Timeless65Studio`. It holds:
 - `settings.ini` and one `.ini` per screen
 - `screenN.sent`, the frames last sent to each screen
 - `fn-layer-factory.txt`, a copy of your factory Fn layer, made the first time you open the Fn keys page
+- `knob-presets.txt`, your knob presets (written the first time you change one)
 - `log.txt`
 
 **To remove the app:** if you turned on "Start with Windows", turn it off first (Knob page). Then quit it from the tray icon and delete the exe and that folder.

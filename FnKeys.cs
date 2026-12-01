@@ -618,6 +618,7 @@ namespace T65
             busy = true;
             if (!quiet)
             {
+                overlay.BeginAnimation(UIElement.OpacityProperty, null);   // a finished fade would otherwise keep it hidden
                 overlay.Visibility = Visibility.Visible; overlay.Opacity = 1; overlay.IsHitTestVisible = true;
                 ((TextBlock)overlay.Child).Text = "Reading the Fn shortcuts from your keyboard…";
             }
@@ -1136,7 +1137,7 @@ namespace T65
             // only the keys on the drawing — the knob's slots (1,15), (7,14), (7,15) belong to the Knob page
             var diffs = Layout.Where(d => !d.Locked).Select(d => d.I).Where(Changed).ToList();
             if (diffs.Count == 0) { toast("All Fn keys are already as they came"); return; }
-            if (MessageBox.Show(Window.GetWindow(this), "Put " + diffs.Count + " changed Fn key(s) back to how they came?", "Timeless65 Studio", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!AppDialog.Ask(this, DlgKind.Question, "Restore all Fn keys?", "Put " + diffs.Count + (diffs.Count == 1 ? " changed Fn key" : " changed Fn keys") + " back to how they came from the factory?", "Restore all", "Cancel")) return;
             busy = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {

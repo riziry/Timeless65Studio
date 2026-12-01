@@ -86,6 +86,101 @@ namespace T65
 
     public enum BtnKind { Normal, Primary, Ghost, Danger }
 
+    public enum DlgKind { Question, Warning, Danger, Info }
+
+    /// <summary>The app's own dialog, dark and rounded like the rest of the app, used instead of the Windows message box.</summary>
+    public sealed class AppDialog : Window
+    {
+        bool answer;
+
+        AppDialog(Window owner, DlgKind kind, string title, string text, string yes, string no)
+        {
+            Title = title;
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight; ShowInTaskbar = false;
+            FontFamily = K.Font; UseLayoutRounding = true;
+            if (owner != null) { Owner = owner; WindowStartupLocation = WindowStartupLocation.CenterOwner; }
+            else { WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true; }
+
+            Color tone = kind == DlgKind.Danger ? K.Bad : kind == DlgKind.Warning ? K.Warn : K.Accent;
+            string glyph = kind == DlgKind.Danger ? "" : kind == DlgKind.Warning ? "" : kind == DlgKind.Info ? "" : "";
+
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < 3; i++) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var icon = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Background = K.B(K.Mix(K.CardBg, tone, 0.16)), Child = K.Icon(glyph, 18, tone),
+                VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 16, 0) };
+            Grid.SetRowSpan(icon, 2); g.Children.Add(icon);
+            var t = K.T(title, 16, K.Text, FontWeights.SemiBold); t.Margin = new Thickness(0, 1, 0, 0); t.MaxWidth = 380;
+            Grid.SetColumn(t, 1); g.Children.Add(t);
+            var b = K.T(text, 13, K.Sub); b.Margin = new Thickness(0, 6, 0, 0); b.MaxWidth = 380;
+            Grid.SetColumn(b, 1); Grid.SetRow(b, 1); g.Children.Add(b);
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
+            if (no != null) { var nb = new Btn(no, null, BtnKind.Normal); nb.Click += () => Done(false); buttons.Children.Add(nb); }
+            var yb = new Btn(yes, null, kind == DlgKind.Danger ? BtnKind.Danger : BtnKind.Primary) { Margin = new Thickness(no != null ? 8 : 0, 0, 0, 0) };
+            yb.Click += () => Done(true);
+            buttons.Children.Add(yb);
+            Grid.SetRow(buttons, 2); Grid.SetColumnSpan(buttons, 2); g.Children.Add(buttons);
+
+            var card = new Border { Background = K.B(K.CardBg), BorderBrush = K.B(K.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
+                Padding = new Thickness(22, 20, 20, 18), MinWidth = 380, Child = g };
+            var shadow = new Border { CornerRadius = new CornerRadius(16), Background = K.B(K.CardBg), Effect = new DropShadowEffect { BlurRadius = 32, ShadowDepth = 8, Opacity = 0.6 } };
+            var root = new Grid { Margin = new Thickness(28) };   // room for the shadow
+            root.Children.Add(shadow); root.Children.Add(card);
+            Content = root;
+
+            // fade and grow in
+            root.Opacity = 0; root.RenderTransformOrigin = new Point(0.5, 0.5);
+            var sc = new ScaleTransform(0.96, 0.96); root.RenderTransform = sc;
+            Loaded += (s, e) =>
+            {
+                K.Fade(root, 1, 140);
+                var a = new DoubleAnimation(1, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                sc.BeginAnimation(ScaleTransform.ScaleXProperty, a); sc.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+            };
+            PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape) { e.Handled = true; Done(false); }
+                else if (e.Key == Key.Enter) { e.Handled = true; Done(true); }
+            };
+            card.MouseLeftButtonDown += (s, e) => { try { DragMove(); } catch { } };
+        }
+
+        void Done(bool yes) { answer = yes; Close(); }
+
+        /// <summary>Asks something in the app's style. True when the main button (or Enter) was used; false for the other button or Esc.</summary>
+        public static bool Ask(DependencyObject from, DlgKind kind, string title, string text, string yes, string no)
+        {
+            var owner = OwnerOf(from);
+            var d = new AppDialog(owner, kind, title, text, yes, no);
+            // dim the window behind while the dialog is open
+            var host = owner != null ? owner.Content as Panel : null;
+            Border dim = null;
+            if (host != null)
+            {
+                dim = new Border { Background = K.B(Colors.Black, 0.4), Opacity = 0 };
+                Grid.SetRowSpan(dim, 99); Grid.SetColumnSpan(dim, 99);
+                host.Children.Add(dim);
+                K.Fade(dim, 1, 140);
+            }
+            try { d.ShowDialog(); }
+            finally { if (dim != null) host.Children.Remove(dim); }
+            return d.answer;
+        }
+
+        /// <summary>A message with one OK button.</summary>
+        public static void Tell(DependencyObject from, DlgKind kind, string title, string text) { Ask(from, kind, title, text, "OK", null); }
+
+        static Window OwnerOf(DependencyObject from)
+        {
+            var w = from as Window;
+            if (w == null && from != null) w = Window.GetWindow(from);
+            if (w == null && Application.Current != null) w = Application.Current.MainWindow;
+            return w != null && w.IsVisible ? w : null;
+        }
+    }
+
     /// <summary>Rounded button with hover/press animation and optional icon.</summary>
     public class Btn : Border
     {

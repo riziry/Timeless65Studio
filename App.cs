@@ -50,7 +50,17 @@ namespace T65
 
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             try { app.Resources.Add(typeof(System.Windows.Controls.Primitives.ScrollBar), System.Windows.Markup.XamlReader.Parse(ScrollBarXaml)); } catch (Exception ex) { Store.Log("scrollbar style: " + ex.Message); }
-            app.DispatcherUnhandledException += (s, e) => { Store.Log("ui error: " + e.Exception); MessageBox.Show(e.Exception.Message, "Timeless65 Studio"); e.Handled = true; };
+            bool showingError = false;
+            app.DispatcherUnhandledException += (s, e) =>
+            {
+                Store.Log("ui error: " + e.Exception);
+                e.Handled = true;
+                if (showingError) return;   // an error while the error dialog is up: logged only
+                showingError = true;
+                try { AppDialog.Tell(null, DlgKind.Warning, "Something went wrong", e.Exception.Message); }
+                catch { MessageBox.Show(e.Exception.Message, "Timeless65 Studio"); }
+                finally { showingError = false; }
+            };
             var w = new MainWin(arg("--load"), arg("--shot"), arg("--slot"));
             if (!shot)
             {
@@ -180,6 +190,11 @@ namespace T65
             Content = Build();
             foreach (var s in slots) s.LoadState();
 
+            // knob presets in the tray menu
+            Tray.PresetNames = () => KnobPresets.All.Select(p => p.Name).ToList();
+            Tray.PresetActive = () => knobPage.ActivePresetIndex();
+            Tray.PresetApply = i => { var all = KnobPresets.All; if (i >= 0 && i < all.Count) knobPage.ApplyPreset(all[i], true); };
+
             play.Tick += (s, e) => Advance();
             rerender.Interval = TimeSpan.FromMilliseconds(140);
             rerender.Tick += (s, e) => { rerender.Stop(); Rerender(true); };
@@ -215,7 +230,7 @@ namespace T65
                     if (Store.Settings.I("trayHintShown", 0) == 0) { Tray.Balloon("Still running here so the knob can switch windows. Right-click to quit."); Store.Settings.Set("trayHintShown", 1); Store.Settings.Save(); }
                     return;
                 }
-                if (busy && MessageBox.Show("An upload is still running. Stop it and close?", "Timeless65 Studio", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { e.Cancel = true; quitting = false; return; }
+                if (busy && !AppDialog.Ask(this, DlgKind.Warning, "Stop the upload?", "An upload to the keyboard is still running. Stop it and close the app?", "Stop and close", "Keep uploading")) { e.Cancel = true; quitting = false; return; }
                 cancelReq = true;
             };
             Closed += (s, e) => Application.Current.Shutdown();
@@ -903,8 +918,8 @@ namespace T65
         void Send()
         {
             if (busy) return;
-            if (oemRunning && MessageBox.Show(this, "The original Timeless65 app is still running. It also talks to the keyboard and can break the upload.\n\nClose it first (check the system tray). Send anyway?",
-                "Timeless65 Studio", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (oemRunning && !AppDialog.Ask(this, DlgKind.Warning, "The original app is running",
+                "The original Timeless65 app is still running. It also talks to the keyboard and can break the upload.\n\nClose it first (check the system tray), or send anyway.", "Send anyway", "Cancel")) return;
 
             var f1 = slots[0].FramesToSend().ToList();
             var f2 = slots[1].FramesToSend().ToList();

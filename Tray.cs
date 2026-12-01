@@ -30,6 +30,7 @@ namespace T65
             int kc = Assist[layer];
             if (kc == 0) return;
             if (kc == (Keys.Win | 0x0F)) { LockWorkStation(); return; }   // Windows refuses a simulated Win+L
+            if (kc == (Keys.Win | Keys.Tab)) { TaskViewPress(); return; }
             int vk = Keys.VkFromHid(kc & 0xFF);
             if (vk <= 0) { Store.Log("assist: no key for " + kc.ToString("X4")); return; }
             var mods = new List<int>();
@@ -41,6 +42,50 @@ namespace T65
             Key(vk, false); Key(vk, true);
             for (int i = mods.Count - 1; i >= 0; i--) Key(mods[i], true);
         }
+
+        // ── knob press = Task view: the first press opens it, the next press while it is still open picks the window (Enter) ──
+        const int VK_RETURN = 0x0D, VK_LWIN = 0x5B;
+        static IntPtr tvBefore, tvWindow, tvTimer;
+        static int tvTicks;
+
+        static void TaskViewPress()
+        {
+            if (altHeld) { Release(); return; }   // pressing while turning through windows (Alt + Tab) picks the window right away
+            var fg = GetForegroundWindow();
+            if (fg != IntPtr.Zero && (fg == tvWindow || IsTaskView(fg)))
+            {
+                Store.Log("knob press: task view open (" + ClassOf(fg) + "), Enter");
+                tvWindow = IntPtr.Zero;
+                Key(VK_RETURN, false); Key(VK_RETURN, true);
+                return;
+            }
+            Store.Log("knob press: opening task view (from " + ClassOf(fg) + ")");
+            tvBefore = fg; tvWindow = IntPtr.Zero; tvTicks = 0;
+            Key(VK_LWIN, false); Key(VK_TAB, false); Key(VK_TAB, true); Key(VK_LWIN, true);
+            // find out which window Task view is: the one that takes the foreground next (checked by a timer, never by waiting here,
+            // because this thread also runs the keyboard hook)
+            if (tvTimer != IntPtr.Zero) KillTimer(IntPtr.Zero, tvTimer);
+            tvTimer = SetTimer(IntPtr.Zero, IntPtr.Zero, 50, IntPtr.Zero);
+        }
+
+        static void TaskViewTick()
+        {
+            var fg = GetForegroundWindow();
+            bool found = fg != IntPtr.Zero && fg != tvBefore;
+            if (found) { tvWindow = fg; Store.Log("knob press: task view is " + ClassOf(fg)); }
+            else if (tvTicks + 1 >= 40) Store.Log("knob press: no task view window showed up");
+            if (found || ++tvTicks >= 40) { KillTimer(IntPtr.Zero, tvTimer); tvTimer = IntPtr.Zero; }   // gives up after about 2 s
+        }
+
+        /// <summary>Task view or Alt + Tab of Windows 11 / 10, also when they were opened some other way.</summary>
+        static bool IsTaskView(IntPtr h)
+        {
+            var c = ClassOf(h);
+            return IsWindowVisible(h) && (c == "XamlExplorerHostIslandWindow" || c == "MultitaskingViewFrame");
+        }
+
+        static string ClassOf(IntPtr h) { var sb = new System.Text.StringBuilder(256); GetClassName(h, sb, sb.Capacity); return sb.ToString(); }
+
         const int WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104, WM_TIMER = 0x113, WM_APP_STEP = 0x8001, WM_QUIT = 0x12;
         const int LLKHF_INJECTED = 0x10;
 
@@ -80,6 +125,7 @@ namespace T65
                 if (m.message == WM_APP_STEP) Step(m.wParam != IntPtr.Zero);
                 else if (m.message == WM_APP_ASSIST) RunAssist(m.wParam.ToInt32());
                 else if (m.message == WM_TIMER && m.wParam == timer) Release();
+                else if (m.message == WM_TIMER && tvTimer != IntPtr.Zero && m.wParam == tvTimer) TaskViewTick();
             }
             Release();
             UnhookWindowsHookEx(hook);
@@ -159,6 +205,9 @@ namespace T65
         [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
         [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
         [DllImport("user32.dll")] static extern bool LockWorkStation();
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int max);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
     }
 
@@ -232,6 +281,12 @@ namespace T65
             }
         }
 
+        // knob presets for the menu (set by the main window)
+        public static Func<List<string>> PresetNames;
+        public static Func<int> PresetActive;
+        public static Action<int> PresetApply;
+        static readonly List<System.Windows.Forms.ToolStripItem> presetItems = new List<System.Windows.Forms.ToolStripItem>();
+
         public static void Show(Action open, Action quit)
         {
             if (icon != null) return;
@@ -239,8 +294,29 @@ namespace T65
             menu.Items.Add("Open Timeless65 Studio", null, (s, e) => open());
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add("Quit", null, (s, e) => quit());
+            menu.Opening += (s, e) => FillPresets(menu);
             icon = new System.Windows.Forms.NotifyIcon { Icon = AppIcon, Text = "Timeless65 Studio — knob window switching is on", ContextMenuStrip = menu, Visible = true };
             icon.MouseClick += (s, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) open(); };
+        }
+
+        /// <summary>Puts the knob presets in the menu, between "Open" and "Quit", with a tick on the one that is on the knob.</summary>
+        static void FillPresets(System.Windows.Forms.ContextMenuStrip menu)
+        {
+            foreach (var it in presetItems) { menu.Items.Remove(it); it.Dispose(); }
+            presetItems.Clear();
+            var names = PresetNames != null ? PresetNames() : null;
+            if (names == null || names.Count == 0) return;
+            int active = PresetActive != null ? PresetActive() : -1;
+            presetItems.Add(new System.Windows.Forms.ToolStripMenuItem("Knob preset") { Enabled = false });
+            for (int i = 0; i < names.Count; i++)
+            {
+                int idx = i;
+                var it = new System.Windows.Forms.ToolStripMenuItem(names[i].Replace("&", "&&")) { Checked = i == active };   // "&" would underline the next letter
+                it.Click += (s, e) => { if (PresetApply != null) PresetApply(idx); };
+                presetItems.Add(it);
+            }
+            presetItems.Add(new System.Windows.Forms.ToolStripSeparator());
+            for (int i = 0; i < presetItems.Count; i++) menu.Items.Insert(2 + i, presetItems[i]);
         }
 
         public static void Balloon(string text)

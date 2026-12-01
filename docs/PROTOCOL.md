@@ -59,6 +59,18 @@ With this preset the knob sends F23 (left) and F24 (right). While the app runs (
 2. Each click presses Tab, or Shift+Tab for left.
 3. It releases Alt 650 ms after the knob stops (setting `switchReleaseMs`).
 
+### Knob press shortcuts (F21 / F22)
+
+The firmware stores Ctrl/Shift/Alt/Win on the knob press but ignores them, so a press shortcut with modifiers is performed by the app. The knob sends F21 (normal layer) or F22 (Fn layer), the same hook swallows it, and the app sends the shortcut (`Switcher.Assist`, saved as `pressAssist0` / `pressAssist1`). Win + L uses `LockWorkStation`, because Windows ignores a simulated Win + L.
+
+**Task view (Win + Tab)** takes two presses:
+
+1. The first press sends Win + Tab. A 50 ms timer then notes which window takes the foreground (for up to 2 s). It never waits on the hook thread.
+2. A second press while that window is still in front sends Enter, which opens the highlighted window. Turning the knob with "Arrows ← →" moves the highlight. Enter is also sent when the foreground window is `XamlExplorerHostIslandWindow` or `MultitaskingViewFrame` (Task view or Alt + Tab on Windows 11 / 10), so it works when they were opened some other way.
+3. Pressing while "Switch windows" holds Alt releases Alt, which picks that window.
+
+Before this, the "Task view" press was the keyboard's own key `0x7F0D`, which simply opens and closes Task view. Presets saved with it are converted when they are loaded. The knob page shows a hint when the keyboard still has the old key.
+
 ### Lighting (custom values, channel 3)
 
 | Command | Format |
